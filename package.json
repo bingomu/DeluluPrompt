@@ -1,0 +1,23 @@
+{
+  "name": "deluluprompt-monorepo",
+  "private": true,
+  "packageManager": "pnpm@12.21.0",
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:web": "pnpm --filter @deluluprompt/web dev",
+    "dev:ext": "pnpm --filter @deluluprompt/extension dev",
+    "dev:desktop": "pnpm --filter @deluluprompt/desktop dev",
+    "build": "turbo run build",
+    "build:core": "pnpm --filter @deluluprompt/core build",
+    "build:web": "pnpm --filter @deluluprompt/web build",
+    "build:ext": "pnpm --filter @deluluprompt/extension build",
+    "build:desktop": "pnpm --filter @deluluprompt/desktop build",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck",
+    "clean": "turbo run clean"
+  },
+  "devDependencies": {
+    "turbo": "^2.5.4",
+    "typescript": "^5.8.3"
+  }
+}

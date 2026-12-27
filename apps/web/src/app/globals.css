@@ -1,0 +1,36 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: #09090b;
+  color: #f4f4f5;
+}
+
+body {
+  background-color: #09090b;
+  color: #f4f4f5;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+.spotlight-bg {
+  background-image: radial-gradient(
+    ellipse 62% 48% at 50% 18%,
+    rgba(245, 158, 11, 0.14) 0%,
+    rgba(59, 130, 246, 0.05) 42%,
+    rgba(9, 9, 11, 0) 74%
+  );
+}
+
+.glass-panel {
+  background: rgba(24, 24, 27, 0.68);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}

@@ -1,0 +1,33 @@
+{
+  "name": "@deluluprompt/desktop",
+  "version": "0.7.1",
+  "private": true,
+  "description": "DeluluPrompt 妄想提示 — 跨软件全局悬浮窗桌面端（⌥K / Alt+K 一键优化任意 AI 客户端输入）",
+  "main": "./dist-electron/main.cjs",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "vite build && tsc -p tsconfig.electron.json && node -e \"const fs=require('fs');fs.mkdirSync('dist-electron',{recursive:true});fs.renameSync('dist-electron/main.js','dist-electron/main.cjs');fs.renameSync('dist-electron/preload.js','dist-electron/preload.cjs')\"",
+    "start": "electron .",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.electron.json",
+    "clean": "rm -rf dist dist-electron"
+  },
+  "dependencies": {
+    "@deluluprompt/core": "workspace:*",
+    "framer-motion": "^12.6.3",
+    "lucide-react": "^0.487.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.21",
+    "electron": "^35.1.5",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.8.3",
+    "vite": "^6.2.5"
+  }
+}
