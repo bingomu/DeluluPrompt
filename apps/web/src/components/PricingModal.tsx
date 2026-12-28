@@ -109,10 +109,10 @@ export const PricingModal: React.FC<PricingModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setCycle('monthly')}
-                  className={`rounded-full px-3 py-1 transition ${
+                  className={`rounded-full border px-3 py-1 transition ${
                     cycle === 'monthly'
-                      ? 'bg-zinc-100 font-semibold text-zinc-950'
-                      : 'text-zinc-400'
+                      ? 'border-white/20 bg-white/10 font-medium text-zinc-50'
+                      : 'border-transparent text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
                   月付
@@ -120,10 +120,10 @@ export const PricingModal: React.FC<PricingModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setCycle('annual')}
-                  className={`rounded-full px-3 py-1 transition ${
+                  className={`rounded-full border px-3 py-1 transition ${
                     cycle === 'annual'
-                      ? 'bg-zinc-100 font-semibold text-zinc-950'
-                      : 'text-zinc-400'
+                      ? 'border-white/20 bg-white/10 font-medium text-zinc-50'
+                      : 'border-transparent text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
                   年付（省 30%）

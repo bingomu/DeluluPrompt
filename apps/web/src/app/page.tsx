@@ -52,41 +52,57 @@ export default function HomePage() {
             >
               <div className="flex items-center justify-between">
                 <h3 className="text-base font-bold text-zinc-100">
-                  ⚡ 3 秒安装 DeluluPrompt 插件
+                  获取 DeluluPrompt 妄想提示
                 </h3>
                 <button
                   type="button"
                   onClick={() => setInstallModalOpen(false)}
-                  className="rounded-lg px-2 py-1 text-xs text-zinc-400 hover:bg-white/10"
+                  className="rounded-lg px-2 py-1 text-xs text-zinc-400 hover:bg-white/10 hover:text-zinc-100"
                 >
                   关闭
                 </button>
               </div>
-              <ol className="mt-4 space-y-2.5 text-xs leading-relaxed text-zinc-300">
-                <li className="font-semibold text-amber-300">
-                  方式 A：浏览器插件（ChatGPT / Claude / Gemini / DeepSeek）
-                </li>
-                <li>
-                  1. 打开 <code className="rounded bg-white/10 px-1.5 py-0.5 text-zinc-100">chrome://extensions</code> 并开启「开发者模式」。
-                </li>
-                <li>
-                  2. 点击「加载已解压的扩展程序」，选择{' '}
-                  <code className="rounded bg-white/10 px-1.5 py-0.5 text-emerald-300">
-                    apps/extension/.output/chrome-mv3
-                  </code>
-                  （v0.5.0）。
-                </li>
-                <li className="pt-2 font-semibold text-violet-300">
-                  方式 B：跨软件全局悬浮桌面端（Cursor / Claude 客户端 / 微信）
-                </li>
-                <li>
-                  3. 在项目根目录运行{' '}
-                  <code className="rounded bg-white/10 px-1.5 py-0.5 text-amber-300">
-                    pnpm --filter @deluluprompt/desktop start
-                  </code>
-                  ，任意软件选中文字按 <code className="rounded bg-white/10 px-1.5 py-0.5 text-zinc-100">⌥K</code> 即可唤起！
-                </li>
-              </ol>
+              <p className="mt-1.5 text-xs text-zinc-400">
+                免注册、免配 API Key，开箱即享每日免费云端满血额度。
+              </p>
+
+              <div className="mt-4 space-y-3">
+                <div className="rounded-2xl border border-amber-400/25 bg-white/[0.03] p-4">
+                  <div className="flex items-center justify-between text-xs font-semibold text-amber-300">
+                    <span>桌面悬浮客户端（推荐 · v1.1.0）</span>
+                    <span className="rounded-full bg-amber-400/15 px-2 py-0.5 text-[10px]">
+                      跨软件通吃
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">
+                    支持在任意客户端、浏览器、编辑器与聊天软件中随时按{' '}
+                    <kbd className="rounded border border-white/15 bg-white/10 px-1.5 py-0.5 font-mono text-[11px] text-zinc-100">
+                      ⌥⇧Space
+                    </kbd>{' '}
+                    唤起，内置 4 套皮肤与剪贴板自动追踪。
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-4">
+                  <div className="flex items-center justify-between text-xs font-semibold text-zinc-100">
+                    <span>浏览器插件（Chrome / Edge / Arc · v0.8.3）</span>
+                  </div>
+                  <ol className="mt-2 space-y-1.5 text-xs leading-relaxed text-zinc-400">
+                    <li>1. 打开浏览器的扩展管理页并开启右上角「开发者模式」。</li>
+                    <li>
+                      2. 点击「加载已解压的扩展程序」，选择已构建好的{' '}
+                      <span className="text-zinc-200">chrome-mv3</span> 扩展目录即可。
+                    </li>
+                    <li>
+                      3. 打开 ChatGPT / Claude / Gemini / DeepSeek，按{' '}
+                      <kbd className="rounded border border-white/15 bg-white/10 px-1.5 py-0.5 font-mono text-[11px] text-zinc-100">
+                        ⌘K
+                      </kbd>{' '}
+                      或点右下角悬浮球即刻使用。
+                    </li>
+                  </ol>
+                </div>
+              </div>
             </motion.div>
           </motion.div>
         )}

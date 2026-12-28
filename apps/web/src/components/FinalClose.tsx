@@ -249,7 +249,7 @@ export const FinalClose: React.FC<FinalCloseProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-400/15 px-3.5 py-1.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-400/25"
                 >
                   <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-                  <span>{injected ? '重置原话' : '点我试试注入妄想 ⌘K'}</span>
+                  <span>{injected ? '重置原话' : '点我试试一键许愿 ⌘K'}</span>
                 </button>
               </div>
             </div>
@@ -290,7 +290,7 @@ export const FinalClose: React.FC<FinalCloseProps> = ({
         </div>
 
         <p className="mt-3.5 text-xs text-zinc-500">
-          支持 Chrome / Edge / Arc 浏览器插件 + macOS / Windows 全局悬浮桌面端（⌥K 跨 Cursor / Claude / 微信通吃）
+          支持 Chrome / Edge / Arc 浏览器插件 + macOS / Windows 全局悬浮桌面端（跨客户端、浏览器、桌面通吃）
         </p>
       </div>
 

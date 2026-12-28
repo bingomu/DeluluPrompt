@@ -1,6 +1,6 @@
 {
   "name": "@deluluprompt/desktop",
-  "version": "0.7.1",
+  "version": "1.1.0",
   "private": true,
   "description": "DeluluPrompt 妄想提示 — 跨软件全局悬浮窗桌面端（⌥K / Alt+K 一键优化任意 AI 客户端输入）",
   "main": "./dist-electron/main.cjs",

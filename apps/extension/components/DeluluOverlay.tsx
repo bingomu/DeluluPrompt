@@ -2,11 +2,16 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Camera,
+  Check,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Copy,
   Dices,
   Flame,
+  GripVertical,
+  Loader2,
+  Radar,
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
@@ -36,6 +41,10 @@ import {
   type SlopDetectionResult,
 } from '@deluluprompt/core';
 import type { SiteAdapter } from '../lib/adapters';
+import {
+  discoverBlindspotsForExtension,
+  type ExtensionBlindspotCard,
+} from '../lib/rewriter';
 import {
   DEFAULT_SETTINGS,
   incrementRewriteCount,
@@ -80,6 +89,14 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
   const [customFinalPrompt, setCustomFinalPrompt] = useState<string | null>(null);
   const [showPresetsDrawer, setShowPresetsDrawer] = useState(false);
 
+  // 2-Step Blind-Spot Discovery State (v0.8.0)
+  const [blindspots, setBlindspots] = useState<ExtensionBlindspotCard[]>([]);
+  const [selectedBlindspotIds, setSelectedBlindspotIds] = useState<string[]>([]);
+  const [scopeSummary, setScopeSummary] = useState('');
+  const [seenTitles, setSeenTitles] = useState<string[]>([]);
+  const [batchIndex, setBatchIndex] = useState(0);
+  const [discovering, setDiscovering] = useState(false);
+
   // Optional preset overrides (hidden inside collapsed drawer by default)
   const [capsule, setCapsule] = useState<CapsuleId | null>(null);
   const [cheatCodes, setCheatCodes] = useState<CheatCodeId[]>([
@@ -92,6 +109,106 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
 
   const [sniffBubble, setSniffBubble] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+
+  // Zero-obstruction positioning: default safely above chat send buttons (bottom: 96px, right: 16px)
+  // Supports free dragging + edge collapse + persisted position
+  const [dockPos, setDockPos] = useState<{ right: number; bottom: number }>({
+    right: 16,
+    bottom: 96,
+  });
+  const [collapsedToEdge, setCollapsedToEdge] = useState(false);
+  const dragStateRef = useRef<{
+    dragging: boolean;
+    moved: boolean;
+    startX: number;
+    startY: number;
+    origRight: number;
+    origBottom: number;
+  } | null>(null);
+
+  // Restore saved dock position for this host
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem('delulu_dock_pos_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved) as {
+          right?: number;
+          bottom?: number;
+          collapsed?: boolean;
+        };
+        if (typeof parsed.right === 'number' && typeof parsed.bottom === 'number') {
+          setDockPos({
+            right: Math.max(8, Math.min(window.innerWidth - 120, parsed.right)),
+            bottom: Math.max(16, Math.min(window.innerHeight - 64, parsed.bottom)),
+          });
+        }
+        if (typeof parsed.collapsed === 'boolean') {
+          setCollapsedToEdge(parsed.collapsed);
+        }
+      }
+    } catch {
+      // Ignore storage error
+    }
+  }, []);
+
+  const persistDock = useCallback(
+    (nextPos: { right: number; bottom: number }, nextCollapsed: boolean) => {
+      try {
+        window.localStorage.setItem(
+          'delulu_dock_pos_v1',
+          JSON.stringify({ ...nextPos, collapsed: nextCollapsed })
+        );
+      } catch {
+        // Ignore storage error
+      }
+    },
+    []
+  );
+
+  const handleDockPointerDown = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    dragStateRef.current = {
+      dragging: true,
+      moved: false,
+      startX: e.clientX,
+      startY: e.clientY,
+      origRight: dockPos.right,
+      origBottom: dockPos.bottom,
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      const st = dragStateRef.current;
+      if (!st || !st.dragging) return;
+      const dx = ev.clientX - st.startX;
+      const dy = ev.clientY - st.startY;
+      if (Math.hypot(dx, dy) > 4) st.moved = true;
+      const nextRight = Math.max(
+        8,
+        Math.min(window.innerWidth - 110, st.origRight - dx)
+      );
+      const nextBottom = Math.max(
+        16,
+        Math.min(window.innerHeight - 56, st.origBottom - dy)
+      );
+      setDockPos({ right: nextRight, bottom: nextBottom });
+    };
+
+    const onUp = () => {
+      const st = dragStateRef.current;
+      if (st) {
+        st.dragging = false;
+        setDockPos((cur) => {
+          persistDock(cur, collapsedToEdge);
+          return cur;
+        });
+      }
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
 
   // P1 Feature #4: Real-time AI Slop Risk Thermometer
   const [risk, setRisk] = useState<RiskAssessment>({
@@ -274,8 +391,47 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
 
   const generatedPrompt = useMemo(() => {
     if (!activeVariant) return '';
-    return buildHeroWishPrompt(activeVariant.result);
-  }, [activeVariant]);
+    const base = buildHeroWishPrompt(activeVariant.result);
+    const chosen = blindspots.filter((b) => selectedBlindspotIds.includes(b.id));
+    if (chosen.length === 0 && !scopeSummary) return base;
+    const prefix = scopeSummary ? `【范围硬锁】${scopeSummary}\n` : '';
+    const suffix =
+      chosen.length > 0
+        ? `\n\n【必须超越人类常规上限的破盲区维度】\n${chosen
+            .map((c, i) => `${i + 1}. ${c.tag}：${c.title}（${c.why}）`)
+            .join('\n')}`
+        : '';
+    return `${prefix}${base}${suffix}`;
+  }, [activeVariant, blindspots, selectedBlindspotIds, scopeSummary]);
+
+  const handleDiscoverBlindspots = async (isNextBatch = false) => {
+    if (!effectiveInput) return;
+    setDiscovering(true);
+    playDeluluSound('inject', settings.soundEnabled);
+    const nextIdx = isNextBatch ? batchIndex + 1 : 0;
+    const exclude = isNextBatch ? seenTitles : [];
+    try {
+      const res = await discoverBlindspotsForExtension({
+        input: effectiveInput,
+        settings,
+        excludeTitles: exclude,
+        batchIndex: nextIdx,
+      });
+      setBlindspots(res.cards);
+      setScopeSummary(res.scopeSummary);
+      setBatchIndex(nextIdx);
+      setSeenTitles((prev) =>
+        isNextBatch
+          ? [...prev, ...res.cards.map((c) => c.title)]
+          : res.cards.map((c) => c.title)
+      );
+      setSelectedBlindspotIds(res.cards.slice(0, 2).map((c) => c.id));
+      setCustomFinalPrompt(null);
+      playDeluluSound('pop', settings.soundEnabled);
+    } finally {
+      setDiscovering(false);
+    }
+  };
 
   const finalPromptText =
     customFinalPrompt !== null ? customFinalPrompt : generatedPrompt;
@@ -432,15 +588,15 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
   const riskColor =
     risk.score >= 75
       ? isDark
-        ? 'border-red-500/50 bg-red-500/15 text-red-200'
-        : 'border-red-300 bg-red-50 text-red-800'
+        ? 'border-red-500/60 bg-[#09090B] text-red-300 shadow-lg'
+        : 'border-red-400 bg-white text-red-700 shadow-lg'
       : risk.score >= 40
         ? isDark
-          ? 'border-amber-400/50 bg-amber-400/15 text-amber-200'
-          : 'border-amber-300 bg-amber-50 text-amber-900'
+          ? 'border-amber-400/60 bg-[#09090B] text-amber-300 shadow-lg'
+          : 'border-amber-500 bg-white text-amber-800 shadow-lg'
         : isDark
-          ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-200'
-          : 'border-emerald-400 bg-emerald-50 text-emerald-900';
+          ? 'border-emerald-400/60 bg-[#09090B] text-emerald-300 shadow-lg'
+          : 'border-emerald-500 bg-white text-emerald-800 shadow-lg';
 
   const riskBarFill =
     risk.score >= 75
@@ -489,7 +645,13 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
         )}
       </AnimatePresence>
 
-      <div className="fixed bottom-5 right-5 z-[2147483640] font-sans select-none">
+      <div
+        style={{
+          right: collapsedToEdge && !isOpen ? 0 : dockPos.right,
+          bottom: dockPos.bottom,
+        }}
+        className="fixed z-[2147483640] font-sans select-none"
+      >
         {/* Passive Jargon Radar (< 16ms) */}
         <AnimatePresence>
           {passiveRadar.cards.length > 0 && !isOpen && (
@@ -572,7 +734,7 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
         <AnimatePresence>
           {isOpen && (
             <motion.div
-              key={xqcShakeKey}
+              key="delulu-panel"
               initial={{ opacity: 0, y: 18, scale: 0.96 }}
               animate={{
                 opacity: 1,
@@ -581,7 +743,10 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
                 x: isXqc && xqcShakeKey > 0 ? [0, -5, 5, -3, 3, 0] : 0,
               }}
               exit={{ opacity: 0, y: 14, scale: 0.96 }}
-              transition={SPRING}
+              transition={{
+                ...SPRING,
+                x: { type: 'tween', duration: 0.34, ease: 'easeInOut' },
+              }}
               className={`mb-3 w-[440px] max-w-[calc(100vw-24px)] overflow-hidden rounded-2xl border ${surfaceClass} ${
                 isXqc
                   ? 'ring-1 ring-red-500/60 shadow-[0_0_40px_rgba(239,68,68,0.28)]'
@@ -700,7 +865,7 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
                             : 'border-amber-400 bg-amber-50'
                       }`}
                     >
-                      <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                      <div className="mb-1.5 flex items-center justify-between gap-1 text-[11px]">
                         <span
                           className={`inline-flex items-center gap-1 font-bold ${
                             isXqc
@@ -715,25 +880,96 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
                           <Sparkles className="h-3.5 w-3.5" />
                           <span>
                             {effectiveInput && isMetaBotRequest(effectiveInput)
-                              ? `🤖 Bot 系统提示词（${activeVariant?.title} · 可编辑）`
-                              : `最终许愿式提示词（${activeVariant?.title} · 可编辑）`}
+                              ? `🤖 Bot 系统提示词`
+                              : `最终许愿式提示词（${activeVariant?.title}）`}
                           </span>
                         </span>
-                        {customFinalPrompt !== null && (
+                        <div className="flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => setCustomFinalPrompt(null)}
-                            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] ${
+                            disabled={discovering}
+                            onClick={() => void handleDiscoverBlindspots(blindspots.length > 0)}
+                            className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition ${
                               isDark
-                                ? 'text-zinc-300 hover:bg-white/10'
-                                : 'text-zinc-700 hover:bg-black/5'
+                                ? 'border-amber-400/40 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25'
+                                : 'border-amber-500/60 bg-amber-100 text-amber-950 hover:bg-amber-200'
                             }`}
                           >
-                            <RotateCcw className="h-2.5 w-2.5" />
-                            还原
+                            {discovering ? (
+                              <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                            ) : (
+                              <Radar className="h-2.5 w-2.5" />
+                            )}
+                            <span>
+                              {blindspots.length > 0 ? '换一批引导' : '引导许愿'}
+                            </span>
                           </button>
-                        )}
+                          {customFinalPrompt !== null && (
+                            <button
+                              type="button"
+                              onClick={() => setCustomFinalPrompt(null)}
+                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] ${
+                                isDark
+                                  ? 'text-zinc-300 hover:bg-white/10'
+                                  : 'text-zinc-700 hover:bg-black/5'
+                              }`}
+                            >
+                              <RotateCcw className="h-2.5 w-2.5" />
+                              还原
+                            </button>
+                          )}
+                        </div>
                       </div>
+
+                      {blindspots.length > 0 && (
+                        <div className="mb-2 space-y-1.5">
+                          {scopeSummary && (
+                            <div
+                              className={`rounded-md border px-2 py-1 text-[10px] ${
+                                isDark
+                                  ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-200'
+                                  : 'border-emerald-400 bg-emerald-50 text-emerald-900'
+                              }`}
+                            >
+                              🎯 {scopeSummary}
+                            </div>
+                          )}
+                          <div className="grid grid-cols-2 gap-1">
+                            {blindspots.map((card) => {
+                              const picked = selectedBlindspotIds.includes(card.id);
+                              return (
+                                <button
+                                  key={card.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedBlindspotIds((prev) =>
+                                      prev.includes(card.id)
+                                        ? prev.filter((x) => x !== card.id)
+                                        : [...prev, card.id]
+                                    );
+                                    setCustomFinalPrompt(null);
+                                  }}
+                                  className={`rounded-lg border px-2 py-1 text-left text-[10px] transition ${
+                                    picked
+                                      ? isDark
+                                        ? 'border-amber-400 bg-amber-400/20 text-amber-50'
+                                        : 'border-amber-500 bg-amber-200 text-amber-950 font-semibold'
+                                      : isDark
+                                        ? 'border-white/10 bg-black/30 text-zinc-300'
+                                        : 'border-zinc-200 bg-white text-zinc-700'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between font-bold">
+                                    <span className="truncate">{card.tag}</span>
+                                    {picked && <Check className="h-2.5 w-2.5 shrink-0" />}
+                                  </div>
+                                  <div className="line-clamp-1 opacity-90">{card.title}</div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                       <textarea
                         rows={6}
                         value={finalPromptText}
@@ -1002,59 +1238,104 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
           )}
         </AnimatePresence>
 
-        {/* Bottom-Right Cluster: Real-Time Slop Risk Thermometer + Trigger Pill */}
-        <div className="flex items-center justify-end gap-2">
-          <AnimatePresence>
-            {risk.score > 0 && (
-              <motion.div
-                initial={{ opacity: 0, x: 8 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 8 }}
-                transition={SPRING}
-                className={`overflow-hidden rounded-full border px-2.5 py-1.5 text-[11px] font-semibold ${riskColor}`}
-              >
-                <div className="flex items-center gap-1.5">
-                  <Flame className="h-3 w-3" />
-                  <span>AI 敷衍风险：{risk.score}%</span>
-                </div>
-                <div className="mt-1 h-[2px] w-full overflow-hidden rounded-full bg-black/15">
-                  <motion.div
-                    className={`h-full ${riskBarFill}`}
-                    animate={{ width: `${risk.score}%` }}
-                    transition={SPRING}
-                  />
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          <motion.button
+        {/* Bottom-Right Cluster: Zero-Obstruction Draggable Trigger or Edge Tab */}
+        {collapsedToEdge && !isOpen ? (
+          <button
             type="button"
-            whileHover={{ scale: 1.04 }}
-            whileTap={{ scale: 0.96 }}
-            transition={SPRING}
-            onClick={() => (isOpen ? setIsOpen(false) : openPanel())}
-            className={`delulu-breathe flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition ${
+            title="展开 DeluluPrompt（⌘K）"
+            onClick={() => {
+              setCollapsedToEdge(false);
+              persistDock(dockPos, false);
+            }}
+            className={`flex items-center gap-1 rounded-l-full border border-r-0 py-2 pl-2.5 pr-1.5 text-xs font-semibold shadow-lg transition hover:pr-2.5 ${
               isDark
-                ? 'border-amber-400/40 bg-[#09090B] text-amber-200 hover:border-amber-400/75'
-                : 'border-amber-500/50 bg-white text-zinc-900 shadow-lg hover:border-amber-600'
+                ? 'border-amber-400/45 bg-[#09090B] text-amber-300'
+                : 'border-amber-500/60 bg-white text-amber-700'
             }`}
           >
-            <Sparkles
-              className={`h-3.5 w-3.5 ${isDark ? 'text-amber-300' : 'text-amber-600'}`}
-            />
-            <span>妄想一下</span>
-            <span
-              className={`ml-0.5 rounded px-1 py-0.5 text-[10px] font-medium ${
+            <Sparkles className="h-3.5 w-3.5" />
+          </button>
+        ) : (
+          <div className="flex items-center justify-end gap-1.5">
+            <AnimatePresence>
+              {risk.score > 0 && (
+                <motion.div
+                  initial={{ opacity: 0, x: 8 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: 8 }}
+                  transition={SPRING}
+                  className={`overflow-hidden rounded-full border px-2.5 py-1.5 text-[11px] font-semibold ${riskColor}`}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <Flame className="h-3 w-3" />
+                    <span>敷衍风险：{risk.score}%</span>
+                  </div>
+                  <div className="mt-1 h-[2px] w-full overflow-hidden rounded-full bg-black/15">
+                    <motion.div
+                      className={`h-full ${riskBarFill}`}
+                      animate={{ width: `${risk.score}%` }}
+                      transition={SPRING}
+                    />
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            <div
+              onPointerDown={handleDockPointerDown}
+              className={`delulu-breathe flex items-center rounded-full border transition ${
                 isDark
-                  ? 'bg-white/10 text-zinc-300'
-                  : 'bg-zinc-100 text-zinc-600'
+                  ? 'border-amber-400/40 bg-[#09090B] text-amber-200 hover:border-amber-400/75'
+                  : 'border-amber-500/50 bg-white text-zinc-900 shadow-lg hover:border-amber-600'
               }`}
             >
-              ⌘K
-            </span>
-          </motion.button>
-        </div>
+              <span
+                title="按住拖动位置（避开网页按钮）"
+                className="cursor-grab pl-2 pr-0.5 py-2 opacity-50 hover:opacity-100 active:cursor-grabbing"
+              >
+                <GripVertical className="h-3 w-3" />
+              </span>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (dragStateRef.current?.moved) return;
+                  if (isOpen) setIsOpen(false);
+                  else openPanel();
+                }}
+                className="flex items-center gap-1.5 py-2 pl-1 pr-2 text-xs font-semibold"
+              >
+                <Sparkles
+                  className={`h-3.5 w-3.5 ${isDark ? 'text-amber-300' : 'text-amber-600'}`}
+                />
+                <span>妄想一下</span>
+                <span
+                  className={`rounded px-1 py-0.5 text-[10px] font-medium ${
+                    isDark
+                      ? 'bg-white/10 text-zinc-300'
+                      : 'bg-zinc-100 text-zinc-600'
+                  }`}
+                >
+                  ⌘K
+                </span>
+              </button>
+
+              <button
+                type="button"
+                title="贴边收起（永不遮挡按钮）"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsOpen(false);
+                  setCollapsedToEdge(true);
+                  persistDock(dockPos, true);
+                }}
+                className="border-l border-current/15 py-2 pl-1.5 pr-2 opacity-60 hover:opacity-100"
+              >
+                <ChevronRight className="h-3 w-3" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </>
   );

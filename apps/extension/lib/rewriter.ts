@@ -115,3 +115,128 @@ export async function executeRewriteWithMeta(
     remainingDaily: null,
   };
 }
+
+export interface ExtensionBlindspotCard {
+  id: string;
+  tag: string;
+  title: string;
+  why: string;
+}
+
+const EXT_LENSES = [
+  ['掀桌子方向', '核心能力上限', '体验/交互暗角', '防翻车与验收'],
+  ['创作心流加速', '二次编辑自由度', '传播与炫耀钩子', '新手 3 秒上手'],
+  ['资产复用与组合', '极端场景边界', '效率数量级跃升', '差异化护城河'],
+];
+
+export async function discoverBlindspotsForExtension(params: {
+  input: string;
+  settings: ExtensionSettings;
+  excludeTitles?: string[];
+  batchIndex?: number;
+}): Promise<{
+  scopeSummary: string;
+  cards: ExtensionBlindspotCard[];
+}> {
+  const batchIdx = params.batchIndex ?? 0;
+  const lenses = EXT_LENSES[batchIdx % EXT_LENSES.length];
+  const excluded = (params.excludeTitles ?? []).slice(-12);
+
+  // 1. BYOK direct LLM discovery if configured
+  if (params.settings.byok.enabled && params.settings.byok.apiKey.trim()) {
+    const baseUrl = params.settings.byok.baseUrl.replace(/\/+$/, '');
+    const prompt = [
+      '你是 DeluluPrompt「精准意图理解 + 认知破壁雷达」。',
+      '先精准识别否定词（不是A而是B），绝不跑偏到被排除的内容。',
+      `按 4 个透镜生成 4 张高度紧扣原话的盲区卡片：1) ${lenses[0]} 2) ${lenses[1]} 3) ${lenses[2]} 4) ${lenses[3]}。`,
+      excluded.length > 0 ? `禁止重复：${excluded.join('；')}` : '',
+      '严格只返回 JSON：{"scopeSummary":"聚焦：... ｜ 排除：...","cards":[{"id":"1","tag":"...","title":"<=18字","why":"<=32字"}]}',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    try {
+      const res = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${params.settings.byok.apiKey.trim()}`,
+        },
+        body: JSON.stringify({
+          model: params.settings.byok.model || 'gpt-4o-mini',
+          temperature: 0.85,
+          max_tokens: 750,
+          messages: [
+            { role: 'system', content: prompt },
+            { role: 'user', content: params.input },
+          ],
+        }),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        const raw = json.choices?.[0]?.message?.content || '';
+        const match = raw.match(/\{[\s\S]*\}/);
+        if (match) {
+          const parsed = JSON.parse(match[0]) as {
+            scopeSummary?: string;
+            cards?: ExtensionBlindspotCard[];
+          };
+          const valid = (parsed.cards ?? [])
+            .filter((c) => c && c.title && c.why)
+            .slice(0, 4)
+            .map((c, i) => ({
+              id: `${batchIdx}_${i + 1}`,
+              tag: c.tag || lenses[i],
+              title: c.title.trim(),
+              why: c.why.trim(),
+            }));
+          if (valid.length >= 2) {
+            return { scopeSummary: parsed.scopeSummary || '', cards: valid };
+          }
+        }
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+
+  // 2. Instant local fallback
+  const negMatch = params.input.match(
+    /(?:不是|非)([^，。,\n]{2,14})[，,\s]*(?:而是|只要|只做)([^，。,\n]{2,18})/
+  );
+  const scopeSummary = negMatch
+    ? `聚焦：${negMatch[2].trim()} ｜ 排除：${negMatch[1].trim()}`
+    : `聚焦：${params.input.slice(0, 22)}${params.input.length > 22 ? '…' : ''} ｜ 排除：空洞套话`;
+
+  return {
+    scopeSummary,
+    cards: [
+      {
+        id: `${batchIdx}_1`,
+        tag: lenses[0],
+        title: '质疑原有前提，寻找颠覆常规的更高维解法',
+        why: '避免在错误假设上用力过猛，跳过冗余环节',
+      },
+      {
+        id: `${batchIdx}_2`,
+        tag: lenses[1],
+        title: '把核心标准推过人类常规最高值（Top 0.1%）',
+        why: '补齐普通人说不出口的专业机制与硬指标',
+      },
+      {
+        id: `${batchIdx}_3`,
+        tag: lenses[2],
+        title: '补齐 3 秒啊哈时刻与零认知负荷体验暗角',
+        why: '消除交互摩擦与视觉噪音，让结果一眼惊艳',
+      },
+      {
+        id: `${batchIdx}_4`,
+        tag: lenses[3],
+        title: '主动构造 2 个致命反例与可量化验证法',
+        why: '封死 AI 敷衍，确保方案落地经得起真实拷打',
+      },
+    ],
+  };
+}

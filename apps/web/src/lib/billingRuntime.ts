@@ -1,6 +1,6 @@
 import { createMonetizationEngine } from '@deluluprompt/core';
 
-export const APP_VERSION = '0.6.3';
+export const APP_VERSION = '0.8.0';
 const BOOT_TIME = Date.now();
 
 const globalRef = globalThis as unknown as {

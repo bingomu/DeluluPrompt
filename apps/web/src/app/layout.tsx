@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'DeluluPrompt 妄想提示 — 你的提示词，就该带点妄想症',
+  title: 'DeluluPrompt 妄想提示 — 别拿人类天花板，限制 AI 上限',
   description:
-    '一键把你的大白话，变成让 AI 拼命干活的 100 倍神级指令。支持 ChatGPT、Claude、Gemini、DeepSeek、Kimi、豆包。',
+    '写出你自己都想不到的需求，逼 AI 交出颠覆最高标准的解法。支持 Chrome 插件与跨软件全局悬浮桌面端。',
 };
 
 export default function RootLayout({

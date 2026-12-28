@@ -6,7 +6,7 @@ export default defineConfig({
     name: 'DeluluPrompt 妄想提示',
     description:
       '一键把你的大白话，升级为带百倍目标、安全底线与实证验收标准的顶级妄想式提示词。',
-    version: '0.5.0',
+    version: '0.8.3',
     icons: {
       16: 'icon/16.png',
       32: 'icon/32.png',

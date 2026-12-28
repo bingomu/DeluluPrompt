@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Camera, Dices, Sparkles, Zap } from 'lucide-react';
+import { Camera, Check, Dices, Loader2, Radar, Sparkles, Zap } from 'lucide-react';
 import {
   PLAYGROUND_PRESETS,
   buildHeroWishPrompt,
@@ -43,12 +43,30 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     WEB_PRESETS[0].id
   );
   const [input, setInput] = useState(WEB_PRESETS[0].prompt);
+
+  // Seamless handoff from /library zero-result search (?q=...)
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get('q');
+    if (q && q.trim()) {
+      setInput(q.trim());
+    }
+  }, []);
   const [isTransforming, setIsTransforming] = useState(false);
   const [result, setResult] = useState<RewriteResult | null>(null);
   const [heroLevel, setHeroLevel] = useState<DeluluLevel>('potato');
   const [boost, setBoost] = useState(0);
   const [copied, setCopied] = useState(false);
   const [posterNotice, setPosterNotice] = useState(false);
+
+  // 2-Step Blind-Spot Discovery State (synced with Desktop v0.8.0)
+  const [blindspots, setBlindspots] = useState<
+    Array<{ id: string; tag: string; title: string; why: string }>
+  >([]);
+  const [selectedBlindspotIds, setSelectedBlindspotIds] = useState<string[]>([]);
+  const [scopeSummary, setScopeSummary] = useState('');
+  const [seenTitles, setSeenTitles] = useState<string[]>([]);
+  const [batchIndex, setBatchIndex] = useState(0);
+  const [discovering, setDiscovering] = useState(false);
 
   const activePreset =
     WEB_PRESETS.find((p) => p.id === selectedPresetId) ?? WEB_PRESETS[0];
@@ -59,9 +77,53 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     setSelectedPresetId(preset.id);
     setInput(preset.prompt);
     setBoost(0);
+    setBlindspots([]);
+    setSelectedBlindspotIds([]);
+    setScopeSummary('');
+    setSeenTitles([]);
+    setBatchIndex(0);
     playDeluluSound('pop', true);
     if (result) {
       void triggerTransform(preset.prompt, preset.defaultCapsule, 0);
+    }
+  };
+
+  const handleDiscoverBlindspots = async (isNextBatch = false) => {
+    const targetInput = input.trim() || activePreset.prompt;
+    setDiscovering(true);
+    playDeluluSound('inject', true);
+    const nextIdx = isNextBatch ? batchIndex + 1 : 0;
+    const exclude = isNextBatch ? seenTitles : [];
+    try {
+      const res = await fetch('/api/blindspots', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          input: targetInput,
+          excludeTitles: exclude,
+          batchIndex: nextIdx,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          scopeSummary?: string;
+          cards?: Array<{ id: string; tag: string; title: string; why: string }>;
+        };
+        if (data.cards && data.cards.length > 0) {
+          setBlindspots(data.cards);
+          setScopeSummary(data.scopeSummary || '');
+          setBatchIndex(nextIdx);
+          setSeenTitles((prev) =>
+            isNextBatch
+              ? [...prev, ...data.cards!.map((c) => c.title)]
+              : data.cards!.map((c) => c.title)
+          );
+          setSelectedBlindspotIds(data.cards.slice(0, 2).map((c) => c.id));
+          playDeluluSound('pop', true);
+        }
+      }
+    } finally {
+      setDiscovering(false);
     }
   };
 
@@ -80,15 +142,21 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     setIsTransforming(true);
     playDeluluSound('inject', true);
 
+    const chosenBlindspots = blindspots.filter((b) =>
+      selectedBlindspotIds.includes(b.id)
+    );
+
     try {
       const res = await fetch('/api/delulu', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           input: targetInput,
-          level: 'potato',
+          level: heroLevel,
           capsule: targetCapsule,
           cheatCodes: ['empirical', 'lockBaseline'],
+          scopeSummary: scopeSummary || undefined,
+          selectedBlindspots: chosenBlindspots,
           intensityBoost: targetBoost,
         }),
       });
@@ -152,24 +220,32 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   return (
     <section className="spotlight-bg relative flex min-h-screen flex-col items-center justify-center px-5 pt-24 pb-20">
       <div className="mx-auto w-full max-w-4xl text-center">
-        {/* Single-line punchy headline */}
+        {/* Punchy viral Hero H1 with zero-orphan balanced wrapping */}
         <motion.h1
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={SPRING}
-          className="text-3xl font-bold tracking-tight text-zinc-50 sm:text-5xl md:text-[54px] md:leading-[1.12]"
+          className="mx-auto max-w-4xl text-3xl font-bold tracking-tight text-zinc-50 [text-wrap:balance] sm:text-5xl md:text-[54px] md:leading-[1.15]"
         >
-          别再跟 AI 说“差不多能用”了。
+          别拿人类天花板，限制 AI 上限。
         </motion.h1>
 
         <motion.p
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ ...SPRING, delay: 0.06 }}
-          className="mx-auto mt-5 max-w-2xl text-sm leading-relaxed text-zinc-400 sm:text-base"
+          className="mx-auto mt-5 max-w-2xl text-sm leading-relaxed text-zinc-400 [text-wrap:pretty] sm:text-base"
         >
-          DeluluPrompt 妄想提示 —— 一键把你的大白话，变成让 AI 拼命干活的 100
-          倍神级指令。
+          写出你自己都想不到的需求，逼 AI 交出颠覆最高标准的解法。
+        </motion.p>
+
+        <motion.p
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.4, delay: 0.12 }}
+          className="mt-2.5 text-xs tracking-wide text-zinc-500 [text-wrap:balance]"
+        >
+          Stop capping AI with human ceilings.
         </motion.p>
 
         {/* 4 Zero-Thinking Quick-Fill Chips (incl. Meta Bot Builder) */}
@@ -181,10 +257,10 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                 key={preset.id}
                 type="button"
                 onClick={() => handleChipClick(preset.id)}
-                className={`rounded-full border px-4 py-1.5 text-xs font-medium transition sm:text-sm ${
+                className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
                   active
-                    ? 'border-amber-400/50 bg-amber-400/15 text-amber-200 shadow-[0_0_24px_rgba(245,158,11,0.18)]'
-                    : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:border-white/25 hover:text-zinc-200'
+                    ? 'border-white/25 bg-white/10 text-zinc-100'
+                    : 'border-transparent bg-white/[0.02] text-zinc-500 hover:border-white/10 hover:text-zinc-200'
                 }`}
               >
                 {preset.chipLabel}
@@ -215,6 +291,19 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
               placeholder="输入你平时随手丢给 AI 的一句话..."
               className="w-full bg-transparent px-4 py-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none sm:text-base"
             />
+            <button
+              type="button"
+              disabled={discovering}
+              onClick={() => void handleDiscoverBlindspots(false)}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-transparent px-3 py-3 text-xs font-medium text-zinc-400 transition hover:border-white/10 hover:bg-white/[0.05] hover:text-zinc-100 disabled:opacity-50 sm:text-sm"
+            >
+              {discovering ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Radar className="h-4 w-4" />
+              )}
+              <span>引导许愿</span>
+            </button>
             <motion.button
               type="submit"
               whileHover={{ scale: 1.03 }}
@@ -223,10 +312,91 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
               className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-amber-400 px-5 py-3 text-sm font-bold text-zinc-950 shadow-[0_0_28px_rgba(245,158,11,0.45)] transition hover:bg-amber-300"
             >
               <Sparkles className="h-4 w-4 text-zinc-950" />
-              <span>{isTransforming ? '注入中...' : '注入妄想'}</span>
+              <span>{isTransforming ? '许愿中...' : '一键许愿'}</span>
             </motion.button>
           </div>
         </form>
+
+        {/* 2-Step Blind-Spot Discovery Cards (Scope Lock + 4 Rotating Lenses) */}
+        <AnimatePresence>
+          {blindspots.length > 0 && (
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={SPRING}
+              className="glass-panel mx-auto mt-5 max-w-3xl rounded-2xl p-4 text-left"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-amber-200">
+                  🧠 AI 替你挖出的盲区与掀桌子维度（第 {batchIndex + 1} 批 · 点选融合）
+                </span>
+                <button
+                  type="button"
+                  disabled={discovering}
+                  onClick={() => void handleDiscoverBlindspots(true)}
+                  className="rounded-lg border border-white/15 px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-white/10 disabled:opacity-50"
+                >
+                  {discovering ? '生成中…' : '换一批全新角度'}
+                </button>
+              </div>
+
+              {scopeSummary && (
+                <div className="mt-2.5 rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-3 py-1.5 text-[11px] text-emerald-200">
+                  🎯 {scopeSummary}
+                </div>
+              )}
+
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {blindspots.map((card) => {
+                  const picked = selectedBlindspotIds.includes(card.id);
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      onClick={() =>
+                        setSelectedBlindspotIds((prev) =>
+                          prev.includes(card.id)
+                            ? prev.filter((x) => x !== card.id)
+                            : [...prev, card.id]
+                        )
+                      }
+                      className={`rounded-xl border p-3 text-left transition ${
+                        picked
+                          ? 'border-amber-400/70 bg-amber-400/15 text-zinc-50'
+                          : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-bold text-amber-300">
+                          {card.tag}
+                        </span>
+                        {picked && <Check className="h-3.5 w-3.5 text-amber-300" />}
+                      </div>
+                      <div className="mt-1 text-xs font-bold">{card.title}</div>
+                      <div className="mt-1 text-[11px] text-zinc-400">
+                        {card.why}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-3 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => void triggerTransform()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-bold text-zinc-950 transition hover:bg-amber-300"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>
+                    融合已选 {selectedBlindspotIds.length} 个盲区 → 生成终极许愿提示词
+                  </span>
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* 3-Second Aha! Split Comparison Reveal */}
         <AnimatePresence mode="wait">
@@ -350,23 +520,23 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                     </p>
                   </div>
 
-                  {/* 3-Color Semantic Breakdown (Reference Structure) */}
+                  {/* 3-Color Semantic Breakdown — Quiet Obsidian + 2px Left Accent Bar */}
                   <div className="mt-3 space-y-2 text-[11px] leading-relaxed">
-                    <div className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-amber-100">
+                    <div className="rounded-lg border border-white/[0.06] border-l-2 border-l-amber-400 bg-white/[0.02] p-3 text-zinc-200">
                       <span className="mr-2 font-semibold text-amber-300">
-                        金色 · 100× 妄想目标
+                        目标上限
                       </span>
                       {result.summary.target}
                     </div>
-                    <div className="rounded-xl border border-blue-400/30 bg-blue-400/10 p-3 text-blue-100">
+                    <div className="rounded-lg border border-white/[0.06] border-l-2 border-l-blue-400 bg-white/[0.02] p-3 text-zinc-200">
                       <span className="mr-2 font-semibold text-blue-300">
-                        蓝色 · 安全底线护栏
+                        安全底线
                       </span>
                       {result.summary.guardrail}
                     </div>
-                    <div className="rounded-xl border border-emerald-400/30 bg-emerald-400/10 p-3 text-emerald-100">
+                    <div className="rounded-lg border border-white/[0.06] border-l-2 border-l-emerald-400 bg-white/[0.02] p-3 text-zinc-200">
                       <span className="mr-2 font-semibold text-emerald-300">
-                        绿色 · 实证验收标准
+                        实证验收
                       </span>
                       {result.summary.empirical}
                     </div>

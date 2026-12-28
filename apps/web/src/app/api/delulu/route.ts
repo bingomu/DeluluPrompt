@@ -10,16 +10,31 @@ import { getBillingEngine } from '@/lib/billingRuntime';
 
 export const runtime = 'edge';
 
+// Daily global budget circuit-breaker to protect cloud API spend from abuse
+let budgetDay = '';
+let budgetCallsToday = 0;
+
+function checkAndConsumeGlobalBudget(): boolean {
+  const limit = Number(process.env.DELULU_DAILY_GLOBAL_BUDGET_CALLS || '500');
+  const today = new Date().toISOString().slice(0, 10);
+  if (budgetDay !== today) {
+    budgetDay = today;
+    budgetCallsToday = 0;
+  }
+  if (budgetCallsToday >= limit) return false;
+  budgetCallsToday += 1;
+  return true;
+}
+
 export async function POST(request: Request) {
   let body: Partial<RewriteRequest> & {
     installId?: string;
     licenseKey?: string;
+    scopeSummary?: string;
+    selectedBlindspots?: Array<{ tag?: string; title: string; why: string }>;
   } = {};
   try {
-    body = (await request.json()) as Partial<RewriteRequest> & {
-      installId?: string;
-      licenseKey?: string;
-    };
+    body = (await request.json()) as typeof body;
   } catch {
     return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
   }
@@ -80,20 +95,34 @@ export async function POST(request: Request) {
   const selectedModel =
     quota.modelTier === 'fair_use_mini' ? miniModel : primaryModel;
 
-  if (apiKey && quota.allowedCloud) {
+  if (apiKey && quota.allowedCloud && checkAndConsumeGlobalBudget()) {
     try {
       const dynamicMaxTokens = Math.min(
         4096,
         Math.max(2048, Math.ceil(req.input.length * 1.6) + 1200)
       );
       const isMeta = isMetaBotRequest(req.input);
+      const scopeLock = body.scopeSummary
+        ? `\n【范围与否定词硬锁】：${body.scopeSummary}。严禁跑偏到用户排除的领域！`
+        : '';
+      const blindspotBlock =
+        body.selectedBlindspots && body.selectedBlindspots.length > 0
+          ? `\n【必须深度融合的破盲区维度】：\n${body.selectedBlindspots
+              .map((b, i) => `${i + 1}. 【${b.tag || '盲区'}】${b.title}（${b.why}）`)
+              .join('\n')}`
+          : '';
+
       const systemContent = isMeta
         ? [
-            '你是 DeluluPrompt 顶级元提示词工程师。充分发挥全量知识覆盖、穷举拆解与组合能力，针对用户想创建的 Bot/系统提示词，补齐其未提到的盲区（性能、设计、审美、体验、流程、边界、验收），严禁死板套模板。',
+            '你是 DeluluPrompt 顶级元提示词工程师。把用户的原始需求升级为超越人类常规认知与现有最高值的 Bot 系统提示词，先质疑前提再发散颠覆解，严禁死板套模板。',
+            scopeLock,
+            blindspotBlock,
             buildLLMSystemPrompt(req),
           ].join('\n')
         : [
-            '你是 DeluluPrompt 顶级许愿式提示词工程师。充分发挥全量知识覆盖、穷举拆解与组合能力，把用户的极简需求升级为全面补齐盲区、超越人类常规表达上限的提示词，严禁死板套模板。',
+            '你是 DeluluPrompt 顶级许愿式提示词工程师。把用户的原始需求变成超越人类正常水平与认知、走出颠覆现有最高值要求的终极指令，要求目标 AI 先质疑前提、给出 3 条冲突路线并红队证伪，严禁死板套模板，且绝对禁止输出“【在这里粘贴你的原始需求】”等任何需用户二次填空的占位符。',
+            scopeLock,
+            blindspotBlock,
             buildLLMSystemPrompt(req),
           ].join('\n');
 

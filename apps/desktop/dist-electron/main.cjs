@@ -14,6 +14,35 @@ const DEFAULT_LLM_SETTINGS = {
     apiKey: '',
     model: 'deepseek-chat',
 };
+const CLOUD_BASE_URL = (process.env.DELULU_CLOUD_URL || 'http://localhost:4817').replace(/\/+$/, '');
+function getOrCreateInstallId() {
+    const file = node_path_1.default.join(electron_1.app.getPath('userData'), 'delulu-install-id.txt');
+    try {
+        if (node_fs_1.default.existsSync(file)) {
+            const existing = node_fs_1.default.readFileSync(file, 'utf8').trim();
+            if (existing)
+                return existing;
+        }
+        const created = `desk_${Date.now().toString(36)}_${Math.random()
+            .toString(36)
+            .slice(2, 10)}`;
+        node_fs_1.default.writeFileSync(file, created, 'utf8');
+        return created;
+    }
+    catch {
+        return `desk_ephemeral_${process.pid}`;
+    }
+}
+async function fetchWithTimeout(url, init, timeoutMs = 18000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        return await fetch(url, { ...init, signal: controller.signal });
+    }
+    finally {
+        clearTimeout(timer);
+    }
+}
 function getSettingsPath() {
     return node_path_1.default.join(electron_1.app.getPath('userData'), 'delulu-settings.json');
 }
@@ -43,7 +72,9 @@ function saveDesktopSettings(patch) {
 let mainWindow = null;
 let tray = null;
 let lastFrontmostApp = null;
-const HOTKEY = 'Alt+K'; // macOS: Option + K, Windows/Linux: Alt + K
+let isPinned = true; // Default pinned so clicking outside NEVER hides or loses input
+let lastClipboardSnapshot = '';
+const HOTKEY = 'Alt+Shift+Space'; // macOS: ⌥⇧Space, Windows/Linux: Alt+Shift+Space (zero Chrome DevTools conflict)
 function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -93,12 +124,16 @@ function sendKeystroke(key, targetApp) {
     });
 }
 async function captureSelectionOrClipboard() {
-    const previous = electron_1.clipboard.readText();
-    // Try copying any active selection in the currently focused desktop client
+    const before = electron_1.clipboard.readText().trim();
     await sendKeystroke('c');
     await sleep(110);
-    const current = electron_1.clipboard.readText().trim();
-    return current || previous.trim();
+    const after = electron_1.clipboard.readText().trim();
+    const latest = after || before;
+    const changed = latest.length > 0 && latest !== lastClipboardSnapshot;
+    if (latest) {
+        lastClipboardSnapshot = latest;
+    }
+    return { text: latest, changed };
 }
 function positionWindowNearCenter() {
     if (!mainWindow)
@@ -111,20 +146,54 @@ function positionWindowNearCenter() {
     const y = Math.round(sy + Math.max(48, (sh - wh) * 0.24));
     mainWindow.setPosition(x, y, false);
 }
-async function showFloatingPanel() {
+let hasPositionedOnce = false;
+function ensureWindowOnCursorDisplay() {
+    if (!mainWindow)
+        return;
+    const cursor = electron_1.screen.getCursorScreenPoint();
+    const targetDisplay = electron_1.screen.getDisplayNearestPoint(cursor);
+    const currentBounds = mainWindow.getBounds();
+    const currentDisplay = electron_1.screen.getDisplayMatching(currentBounds);
+    // Move to the active monitor if first launch OR user switched to another HDMI/MacBook display
+    if (!hasPositionedOnce || currentDisplay.id !== targetDisplay.id) {
+        const { width: sw, height: sh, x: sx, y: sy } = targetDisplay.workArea;
+        const x = Math.round(sx + (sw - currentBounds.width) / 2);
+        const y = Math.round(sy + Math.max(48, (sh - currentBounds.height) * 0.22));
+        mainWindow.setPosition(x, y, false);
+        hasPositionedOnce = true;
+    }
+}
+async function showFloatingPanel(captureSelection = true) {
     if (!mainWindow)
         createWindow();
     if (!mainWindow)
         return;
-    // Remember the user's active client BEFORE stealing focus
     const frontApp = await getFrontmostAppName();
     if (frontApp)
         lastFrontmostApp = frontApp;
-    const capturedText = await captureSelectionOrClipboard();
-    positionWindowNearCenter();
+    // Re-assert all-workspaces & screen-saver level so it appears over full-screen Chrome / HDMI Spaces
+    mainWindow.setVisibleOnAllWorkspaces(true, {
+        visibleOnFullScreen: true,
+        skipTransformProcessType: true,
+    });
+    if (isPinned) {
+        mainWindow.setAlwaysOnTop(true, 'screen-saver');
+    }
+    ensureWindowOnCursorDisplay();
+    let captured = { text: '', changed: false };
+    if (captureSelection) {
+        captured = await captureSelectionOrClipboard();
+    }
+    if (process.platform === 'darwin') {
+        electron_1.app.focus({ steal: true });
+    }
     mainWindow.show();
+    mainWindow.moveTop();
     mainWindow.focus();
-    mainWindow.webContents.send('delulu:captured', capturedText);
+    const latestClip = captured.text || electron_1.clipboard.readText().trim();
+    mainWindow.webContents.send('delulu:panelShown', {
+        clipboardText: latestClip,
+    });
 }
 function hideFloatingPanel() {
     if (!mainWindow)
@@ -133,13 +202,16 @@ function hideFloatingPanel() {
 }
 function createWindow() {
     mainWindow = new electron_1.BrowserWindow({
-        width: 520,
-        height: 600,
+        width: 540,
+        height: 620,
+        minWidth: 460,
+        minHeight: 500,
         show: false,
         frame: false,
         transparent: true,
-        resizable: false,
-        alwaysOnTop: true,
+        resizable: true,
+        movable: true,
+        alwaysOnTop: isPinned,
         skipTaskbar: true,
         hasShadow: true,
         fullscreenable: false,
@@ -150,7 +222,13 @@ function createWindow() {
             nodeIntegration: false,
         },
     });
-    mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    mainWindow.setVisibleOnAllWorkspaces(true, {
+        visibleOnFullScreen: true,
+        skipTransformProcessType: true,
+    });
+    if (isPinned) {
+        mainWindow.setAlwaysOnTop(true, 'screen-saver');
+    }
     const devUrl = process.env.VITE_DEV_SERVER_URL;
     if (devUrl) {
         void mainWindow.loadURL(devUrl);
@@ -158,9 +236,9 @@ function createWindow() {
     else {
         void mainWindow.loadFile(node_path_1.default.join(__dirname, '../dist/index.html'));
     }
+    // Never auto-hide on blur when pinned! Even when unpinned, input state stays intact.
     mainWindow.on('blur', () => {
-        // Auto-hide smoothly when user clicks back into another desktop app
-        if (mainWindow?.isVisible()) {
+        if (!isPinned && mainWindow?.isVisible()) {
             mainWindow.hide();
         }
     });
@@ -175,17 +253,17 @@ function createTray() {
         icon.setTemplateImage(false);
     }
     tray = new electron_1.Tray(icon.resize({ width: 18, height: 18 }));
-    tray.setToolTip('DeluluPrompt 妄想提示（⌥K / Alt+K 唤起）');
+    tray.setToolTip('DeluluPrompt 妄想提示（⌥⇧Space 唤起）');
     const menu = electron_1.Menu.buildFromTemplate([
         {
-            label: '✨ 唤起悬浮窗（⌥K / Alt+K）',
+            label: '✨ 唤起悬浮窗（⌥⇧Space）',
             click: () => {
                 void showFloatingPanel();
             },
         },
         { type: 'separator' },
         {
-            label: 'DeluluPrompt Desktop v0.7.1',
+            label: 'DeluluPrompt Desktop v1.1.0',
             enabled: false,
         },
         { type: 'separator' },
@@ -206,6 +284,31 @@ function createTray() {
 }
 // IPC Handlers
 electron_1.ipcMain.on('delulu:hide', () => hideFloatingPanel());
+electron_1.ipcMain.handle('delulu:getPin', () => isPinned);
+electron_1.ipcMain.handle('delulu:setPin', (_evt, pinned) => {
+    isPinned = Boolean(pinned);
+    if (mainWindow) {
+        mainWindow.setAlwaysOnTop(isPinned, isPinned ? 'screen-saver' : 'normal');
+    }
+    return isPinned;
+});
+electron_1.ipcMain.handle('delulu:getAutoLaunch', () => {
+    try {
+        return Boolean(electron_1.app.getLoginItemSettings().openAtLogin);
+    }
+    catch {
+        return false;
+    }
+});
+electron_1.ipcMain.handle('delulu:setAutoLaunch', (_evt, enabled) => {
+    try {
+        electron_1.app.setLoginItemSettings({ openAtLogin: Boolean(enabled) });
+        return Boolean(electron_1.app.getLoginItemSettings().openAtLogin);
+    }
+    catch {
+        return false;
+    }
+});
 electron_1.ipcMain.handle('delulu:copy', (_evt, text) => {
     electron_1.clipboard.writeText(text);
     return true;
@@ -272,6 +375,34 @@ electron_1.ipcMain.handle('delulu:discoverBlindspots', async (_evt, params) => {
         },
     ];
     if (!apiKey) {
+        try {
+            const cloudRes = await fetchWithTimeout(`${CLOUD_BASE_URL}/api/blindspots`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Delulu-Install-Id': getOrCreateInstallId(),
+                },
+                body: JSON.stringify({
+                    input: params.input,
+                    excludeTitles: excluded,
+                    batchIndex: batchIdx,
+                }),
+            }, 12000);
+            if (cloudRes.ok) {
+                const data = (await cloudRes.json());
+                if (data.ok && Array.isArray(data.cards) && data.cards.length > 0) {
+                    return {
+                        ok: true,
+                        source: data.source ?? 'local',
+                        scopeSummary: data.scopeSummary || '',
+                        cards: data.cards,
+                    };
+                }
+            }
+        }
+        catch {
+            // Fallback to local cards below
+        }
         return {
             ok: true,
             source: 'local',
@@ -304,7 +435,7 @@ electron_1.ipcMain.handle('delulu:discoverBlindspots', async (_evt, params) => {
         '{"scopeSummary":"聚焦：[用户真正要改的具体目标] ｜ 排除：[用户明确不改的内容，若无则写无]","cards":[{"id":"1","tag":"透镜名","title":"<=20字具体方向","why":"<=36字紧扣该场景的大白话价值"}]}',
     ].join('\n');
     try {
-        const res = await fetch(`${baseUrl}/chat/completions`, {
+        const res = await fetchWithTimeout(`${baseUrl}/chat/completions`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -377,7 +508,40 @@ electron_1.ipcMain.handle('delulu:llmRewrite', async (_evt, params) => {
     const cfg = loadDesktopSettings();
     const apiKey = cfg.apiKey.trim();
     if (!apiKey) {
-        return { ok: false, error: '请先填写 API Key' };
+        if (params.testOnly) {
+            return { ok: false, error: '请先填写 API Key' };
+        }
+        try {
+            const cloudRes = await fetchWithTimeout(`${CLOUD_BASE_URL}/api/delulu`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Delulu-Install-Id': getOrCreateInstallId(),
+                },
+                body: JSON.stringify({
+                    input: params.input,
+                    level: params.level,
+                    scopeSummary: params.scopeSummary,
+                    selectedBlindspots: params.selectedBlindspots,
+                }),
+            }, 18000);
+            if (cloudRes.ok) {
+                const data = (await cloudRes.json());
+                const remaining = cloudRes.headers.get('X-Delulu-Remaining');
+                if (data.rewritten && data.source === 'edge') {
+                    return {
+                        ok: true,
+                        text: data.rewritten,
+                        engine: 'cloud',
+                        remainingDaily: remaining ? Number(remaining) : undefined,
+                    };
+                }
+            }
+        }
+        catch {
+            // Fallback handled by renderer
+        }
+        return { ok: false, error: '未配置个人 API Key，已使用本地极速引擎' };
     }
     const baseUrl = (cfg.baseUrl || 'https://api.deepseek.com/v1').replace(/\/+$/, '');
     const model = cfg.model || 'deepseek-chat';
@@ -425,7 +589,7 @@ electron_1.ipcMain.handle('delulu:llmRewrite', async (_evt, params) => {
                 '1. **先质疑前提，再掀桌子发散**：要求目标 AI 不要顺着用户的局限思路直接给答案——先一针见血指出原需求里藏着的 1–2 个局限假设，再同时给出「常规稳妥解」「10× 激进解」「彻底掀桌子的反常识破局解」3 条真正有冲突的路线（不能折中凑数）。',
                 '2. **全面补齐盲区与最高标准**：把用户勾选的盲区以及该问题涉及的性能、设计、审美、体验、流程、边界与安全性全部拉到行业 Top 0.1% 水平。',
                 '3. **自残式证伪与完整交付**：要求目标 AI 自己挑出最强方案里最可能翻车的 1–2 个极端反例并当场修补，给出可量化验收方式与可直接落地的完整成品（严禁省略或给半成品）。',
-                '4. **锋利自然、复制即发**：像顶级专家写给最强 AI 的实战指令，直接输出最终提示词，不要任何寒暄、前言或解释。',
+                '4. **零占位符、直接发即生效（最高体验铁律）**：绝对禁止输出任何让用户二次填空或粘贴的占位符（严禁出现“【在这里粘贴你的原始需求】”、“[请在此输入]”等）！必须把用户已经输入的真实需求直接融进指令正文里，做到用户 0 编辑、点发送就能直接出神级结果。不要任何寒暄、前言或解释。',
             ].join('\n');
     const dynamicMaxTokens = params.testOnly
         ? 8
@@ -435,7 +599,7 @@ electron_1.ipcMain.handle('delulu:llmRewrite', async (_evt, params) => {
             { role: 'system', content: systemPrompt },
             { role: 'user', content: params.testOnly ? 'ping' : params.input },
         ];
-        const res = await fetch(`${baseUrl}/chat/completions`, {
+        const res = await fetchWithTimeout(`${baseUrl}/chat/completions`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -491,12 +655,22 @@ electron_1.ipcMain.handle('delulu:llmRewrite', async (_evt, params) => {
                 }
             }
         }
-        return { ok: true, text };
+        // Deterministic safety net: replace any accidental LLM placeholder with the user's actual input
+        if (!params.testOnly) {
+            const placeholderRe = /[【\[\(<]\s*(?:在这里|在此|请在此)?(?:粘贴|填入|输入|补充)(?:你的)?(?:原始需求|需求|问题|提示词|内容)[^】\]\)>]*[】\]\)>]/g;
+            text = text.replace(placeholderRe, params.input.trim());
+        }
+        return { ok: true, text, engine: 'personal' };
     }
     catch (err) {
+        const isTimeout = err instanceof Error && err.name === 'AbortError';
         return {
             ok: false,
-            error: err instanceof Error ? err.message : '网络请求失败',
+            error: isTimeout
+                ? '请求超时（18s），已自动保护不丢稿'
+                : err instanceof Error
+                    ? err.message
+                    : '网络请求失败',
         };
     }
 });
@@ -512,19 +686,24 @@ else {
         }
         createWindow();
         createTray();
-        const registered = electron_1.globalShortcut.register(HOTKEY, () => {
-            if (mainWindow?.isVisible()) {
+        const onHotkey = () => {
+            if (!mainWindow) {
+                void showFloatingPanel();
+                return;
+            }
+            // If visible on a DIFFERENT monitor than the cursor, pull it over instead of hiding!
+            const cursorDisplay = electron_1.screen.getDisplayNearestPoint(electron_1.screen.getCursorScreenPoint());
+            const winDisplay = electron_1.screen.getDisplayMatching(mainWindow.getBounds());
+            if (mainWindow.isVisible() && winDisplay.id === cursorDisplay.id) {
                 hideFloatingPanel();
             }
             else {
                 void showFloatingPanel();
             }
-        });
+        };
+        const registered = electron_1.globalShortcut.register(HOTKEY, onHotkey);
         if (!registered) {
-            // Fallback hotkey if Option+K is reserved
-            electron_1.globalShortcut.register('CommandOrControl+Shift+K', () => {
-                void showFloatingPanel();
-            });
+            electron_1.globalShortcut.register('CommandOrControl+Shift+K', onHotkey);
         }
         // Show once on launch so user immediately sees it working
         void showFloatingPanel();

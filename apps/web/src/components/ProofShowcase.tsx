@@ -47,9 +47,8 @@ export const ProofShowcase: React.FC = () => {
   const [caseIdx, setCaseIdx] = useState(0);
   const [splitPos, setSplitPos] = useState(54);
 
-  // Tab 2 state: 3-tier Delulu slider with xQc micro-shake
+  // Tab 2 state: 3-tier Delulu slider
   const [demoLevel, setDemoLevel] = useState<DeluluLevel>('potato');
-  const [shakeKey, setShakeKey] = useState(0);
 
   // Tab 3 state: clickable jargon cards
   const [pickedTerms, setPickedTerms] = useState<string[]>(['乐观 UI']);
@@ -87,12 +86,7 @@ export const ProofShowcase: React.FC = () => {
 
   const handleTierSwitch = (tier: DeluluLevel) => {
     setDemoLevel(tier);
-    if (tier === 'xqc') {
-      setShakeKey((k) => k + 1);
-      playDeluluSound('xqc', true);
-    } else {
-      playDeluluSound('pop', true);
-    }
+    playDeluluSound(tier === 'xqc' ? 'xqc' : 'pop', true);
   };
 
   const toggleJargon = (term: string) => {
@@ -136,18 +130,13 @@ export const ProofShowcase: React.FC = () => {
                   setActiveTab(tab.id);
                   playDeluluSound('pop', true);
                 }}
-                className={`relative rounded-full px-4 py-2 text-xs font-medium transition sm:px-5 sm:text-sm ${
-                  active ? 'text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'
+                className={`rounded-full border px-4 py-2 text-xs font-medium transition-all duration-200 sm:px-5 sm:text-sm ${
+                  active
+                    ? 'border-white/20 bg-white/10 text-zinc-50 shadow-sm'
+                    : 'border-transparent text-zinc-500 hover:text-zinc-200'
                 }`}
               >
-                {active && (
-                  <motion.span
-                    layoutId="proof-tab-pill"
-                    transition={SPRING}
-                    className="absolute inset-0 rounded-full bg-zinc-100"
-                  />
-                )}
-                <span className="relative z-10">{tab.label}</span>
+                {tab.label}
               </button>
             );
           })}
@@ -196,7 +185,7 @@ export const ProofShowcase: React.FC = () => {
                   <div className="grid md:grid-cols-2">
                     <div
                       className="border-b border-white/10 p-5 transition-opacity md:border-r md:border-b-0"
-                      style={{ opacity: Math.max(0.32, 1 - splitPos / 120) }}
+                      style={{ opacity: Math.max(0.55, 1 - splitPos / 160) }}
                     >
                       <div className="text-xs text-zinc-500">平庸提问产出</div>
                       <div className="mt-2 text-3xl font-bold text-zinc-500 line-through">
@@ -253,18 +242,14 @@ export const ProofShowcase: React.FC = () => {
 
             {activeTab === 'slider' && (
               <motion.div
-                key={`tab-slider-${shakeKey}`}
+                key="tab-slider"
                 initial={{ opacity: 0, y: 12 }}
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                  x: demoLevel === 'xqc' ? [0, -6, 6, -4, 4, 0] : 0,
-                }}
+                animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={SPRING}
-                className={`glass-panel rounded-3xl p-6 transition sm:p-8 ${
+                className={`glass-panel min-h-[430px] rounded-3xl p-6 transition-colors duration-300 sm:p-8 ${
                   demoLevel === 'xqc'
-                    ? 'border-red-500/50 shadow-[0_0_60px_rgba(239,68,68,0.22)]'
+                    ? 'border-red-500/45 shadow-[0_0_50px_rgba(239,68,68,0.16)]'
                     : ''
                 }`}
               >
@@ -273,43 +258,48 @@ export const ProofShowcase: React.FC = () => {
                     像调空调一样，调节 AI 的压迫感
                   </h2>
                   <p className="mt-1 text-xs text-zinc-400">
-                    试试切到最右侧「xQc 狂暴模式」感受高压监工彩蛋
+                    切到最右侧「铁血监工（xQc 彩蛋）」感受高压防敷衍模式
                   </p>
                 </div>
 
                 <div className="mx-auto mt-6 grid max-w-xl grid-cols-3 gap-1.5 rounded-2xl bg-white/[0.04] p-1.5">
                   {DELULU_LEVELS.map((tier) => {
                     const active = demoLevel === tier.id;
+                    const displayName =
+                      tier.id === 'potato'
+                        ? '顶级专家 100×'
+                        : tier.id === 'xqc'
+                          ? '铁血监工'
+                          : '日常增强';
+                    const displayBadge =
+                      tier.id === 'potato'
+                        ? '硬核 100× · 土豆姐'
+                        : tier.id === 'xqc'
+                          ? '专治敷衍 · xQc 彩蛋'
+                          : '清晰自然';
+                    const activeClass =
+                      tier.id === 'xqc'
+                        ? 'border-red-500/50 bg-red-500/15 text-white shadow-[0_0_24px_rgba(239,68,68,0.14)]'
+                        : tier.id === 'potato'
+                          ? 'border-amber-400/40 bg-amber-400/10 text-white'
+                          : 'border-white/20 bg-white/10 text-white';
                     return (
                       <button
                         key={tier.id}
                         type="button"
                         onClick={() => handleTierSwitch(tier.id)}
-                        className={`relative rounded-xl px-3 py-3 text-center transition ${
+                        className={`rounded-xl border px-3 py-3 text-center transition-all duration-200 ${
                           active
-                            ? 'text-white'
-                            : 'text-zinc-400 hover:text-zinc-200'
+                            ? activeClass
+                            : 'border-transparent text-zinc-400 hover:bg-white/[0.03] hover:text-zinc-200'
                         }`}
                       >
-                        {active && (
-                          <motion.span
-                            layoutId="web-delulu-slider"
-                            transition={SPRING}
-                            className={`absolute inset-0 rounded-xl ${
-                              tier.id === 'xqc'
-                                ? 'bg-red-500/30 ring-1 ring-red-500/60'
-                                : tier.id === 'potato'
-                                  ? 'bg-amber-500/25 ring-1 ring-amber-400/50'
-                                  : 'bg-violet-500/25 ring-1 ring-violet-400/50'
-                            }`}
-                          />
-                        )}
-                        <div className="relative z-10 text-lg">{tier.emoji}</div>
-                        <div className="relative z-10 mt-0.5 text-xs font-semibold sm:text-sm">
-                          {tier.name}
+                        <div className="text-lg">{tier.emoji}</div>
+                        <div className="mt-0.5 text-xs font-semibold sm:text-sm">
+                          {displayName}
                         </div>
-                        <div className="relative z-10 text-[10px] text-zinc-400">
-                          {tier.badge}
+                        <div className="text-[10px] text-zinc-400">
+                          {displayBadge}
                         </div>
                       </button>
                     );
@@ -320,22 +310,22 @@ export const ProofShowcase: React.FC = () => {
                   {sliderPreview.segments
                     .filter((s) => s.type !== 'strike' && s.type !== 'plain')
                     .map((seg, idx) => {
-                      const cls =
+                      const accent =
                         seg.type === 'target'
-                          ? 'border-amber-400/30 bg-amber-400/10 text-amber-100'
+                          ? { bar: 'border-l-amber-400', label: 'text-amber-300' }
                           : seg.type === 'guardrail'
-                            ? 'border-blue-400/30 bg-blue-400/10 text-blue-100'
+                            ? { bar: 'border-l-blue-400', label: 'text-blue-300' }
                             : seg.type === 'rage'
-                              ? 'border-red-500/50 bg-red-500/15 text-red-100 font-medium'
-                              : 'border-emerald-400/30 bg-emerald-400/10 text-emerald-100';
+                              ? { bar: 'border-l-red-400', label: 'text-red-300' }
+                              : { bar: 'border-l-emerald-400', label: 'text-emerald-300' };
                       return (
                         <div
                           key={`${demoLevel}-${idx}`}
-                          className={`rounded-xl border p-3.5 ${cls}`}
+                          className={`rounded-xl border border-white/[0.08] border-l-2 bg-white/[0.025] p-3.5 text-zinc-200 ${accent.bar}`}
                         >
                           {seg.label && (
-                            <span className="mr-2 font-semibold opacity-90">
-                              【{seg.label}】
+                            <span className={`mr-2 font-semibold ${accent.label}`}>
+                              {seg.label}
                             </span>
                           )}
                           {seg.text}
@@ -451,7 +441,7 @@ export const ProofShowcase: React.FC = () => {
                   />
                   <button
                     type="submit"
-                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-red-500 px-5 py-3 text-sm font-bold text-white transition hover:bg-red-400"
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-red-400/45 bg-red-500/20 px-5 py-3 text-sm font-semibold text-red-100 transition hover:bg-red-500 hover:text-white"
                   >
                     <Flame className="h-4 w-4" />
                     <span>开始毒舌诊断</span>
@@ -461,12 +451,12 @@ export const ProofShowcase: React.FC = () => {
                 {/* Diagnosis Report Card */}
                 <div className="mt-6 grid gap-4 md:grid-cols-12">
                   {/* Left: Score & Roast */}
-                  <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-5 md:col-span-5">
+                  <div className="rounded-2xl border border-white/10 border-l-2 border-l-red-400 bg-white/[0.025] p-5 md:col-span-5">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-semibold text-red-300">
                         AI 敷衍风险指数
                       </span>
-                      <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-zinc-200">
+                      <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-zinc-300">
                         {TRACK_NAMES[roastResult.track]}
                       </span>
                     </div>
@@ -478,7 +468,7 @@ export const ProofShowcase: React.FC = () => {
                         {roastResult.verdictTitle}
                       </span>
                     </div>
-                    <div className="mt-4 space-y-2 text-xs leading-relaxed text-red-100">
+                    <div className="mt-4 space-y-2 text-xs leading-relaxed text-zinc-300">
                       {roastResult.roastLines.map((line, idx) => (
                         <p key={idx}>• {line}</p>
                       ))}
@@ -486,7 +476,7 @@ export const ProofShowcase: React.FC = () => {
                   </div>
 
                   {/* Right: Upgraded Delulu Prescription */}
-                  <div className="rounded-2xl border border-emerald-400/30 bg-emerald-400/10 p-5 md:col-span-7">
+                  <div className="rounded-2xl border border-white/10 border-l-2 border-l-emerald-400 bg-white/[0.025] p-5 md:col-span-7">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold text-emerald-300">
                         ⚡ Delulu 处方（敷衍风险暴跌至 3%）

@@ -15,6 +15,9 @@ export interface BlindspotCard {
 
 export interface DeluluDesktopAPI {
   onCapturedText: (callback: (text: string) => void) => () => void;
+  onPanelShown: (
+    callback: (payload: { clipboardText: string }) => void
+  ) => () => void;
   readClipboard: () => Promise<string>;
   copyOnly: (text: string) => Promise<boolean>;
   pasteBack: (
@@ -40,7 +43,17 @@ export interface DeluluDesktopAPI {
     scopeSummary?: string;
     selectedBlindspots?: Array<{ tag?: string; title: string; why: string }>;
     testOnly?: boolean;
-  }) => Promise<{ ok: boolean; text?: string; error?: string }>;
+  }) => Promise<{
+    ok: boolean;
+    text?: string;
+    engine?: 'personal' | 'cloud' | 'local';
+    remainingDaily?: number;
+    error?: string;
+  }>;
+  getPin: () => Promise<boolean>;
+  setPin: (pinned: boolean) => Promise<boolean>;
+  getAutoLaunch: () => Promise<boolean>;
+  setAutoLaunch: (enabled: boolean) => Promise<boolean>;
   hide: () => void;
 }
 

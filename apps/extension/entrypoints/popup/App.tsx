@@ -102,7 +102,7 @@ export const App: React.FC = () => {
           <div className="flex items-center gap-1.5 text-sm font-bold tracking-tight">
             <span>DeluluPrompt 妄想提示</span>
             <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-zinc-400">
-              v0.5.0
+              v0.8.3
             </span>
           </div>
           <span className="rounded-full bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
@@ -163,7 +163,7 @@ export const App: React.FC = () => {
         <div>
           <div className="text-xs font-medium">治愈系触感音效</div>
           <div className="text-[10px] text-zinc-400">
-            注入妄想与 xQc 狂暴模式轻音效
+            一键许愿与 xQc 狂暴模式轻音效
           </div>
         </div>
         <button

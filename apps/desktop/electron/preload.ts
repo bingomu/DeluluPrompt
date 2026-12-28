@@ -17,6 +17,9 @@ export interface BlindspotCard {
 
 export interface DeluluDesktopAPI {
   onCapturedText: (callback: (text: string) => void) => () => void;
+  onPanelShown: (
+    callback: (payload: { clipboardText: string }) => void
+  ) => () => void;
   readClipboard: () => Promise<string>;
   copyOnly: (text: string) => Promise<boolean>;
   pasteBack: (
@@ -42,7 +45,17 @@ export interface DeluluDesktopAPI {
     scopeSummary?: string;
     selectedBlindspots?: Array<{ tag?: string; title: string; why: string }>;
     testOnly?: boolean;
-  }) => Promise<{ ok: boolean; text?: string; error?: string }>;
+  }) => Promise<{
+    ok: boolean;
+    text?: string;
+    engine?: 'personal' | 'cloud' | 'local';
+    remainingDaily?: number;
+    error?: string;
+  }>;
+  getPin: () => Promise<boolean>;
+  setPin: (pinned: boolean) => Promise<boolean>;
+  getAutoLaunch: () => Promise<boolean>;
+  setAutoLaunch: (enabled: boolean) => Promise<boolean>;
   hide: () => void;
 }
 
@@ -54,6 +67,16 @@ const api: DeluluDesktopAPI = {
     ipcRenderer.on('delulu:captured', handler);
     return () => ipcRenderer.removeListener('delulu:captured', handler);
   },
+  onPanelShown: (callback) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: { clipboardText: string }
+    ) => {
+      callback(payload);
+    };
+    ipcRenderer.on('delulu:panelShown', handler);
+    return () => ipcRenderer.removeListener('delulu:panelShown', handler);
+  },
   readClipboard: () => ipcRenderer.invoke('delulu:readClipboard'),
   copyOnly: (text) => ipcRenderer.invoke('delulu:copy', text),
   pasteBack: (text) => ipcRenderer.invoke('delulu:pasteBack', text),
@@ -62,6 +85,10 @@ const api: DeluluDesktopAPI = {
   discoverBlindspots: (params) =>
     ipcRenderer.invoke('delulu:discoverBlindspots', params),
   llmRewrite: (params) => ipcRenderer.invoke('delulu:llmRewrite', params),
+  getPin: () => ipcRenderer.invoke('delulu:getPin'),
+  setPin: (pinned) => ipcRenderer.invoke('delulu:setPin', pinned),
+  getAutoLaunch: () => ipcRenderer.invoke('delulu:getAutoLaunch'),
+  setAutoLaunch: (enabled) => ipcRenderer.invoke('delulu:setAutoLaunch', enabled),
   hide: () => ipcRenderer.send('delulu:hide'),
 };
 

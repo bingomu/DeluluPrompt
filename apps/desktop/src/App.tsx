@@ -1,47 +1,161 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  ArrowLeft,
   Check,
-  ChevronDown,
-  ChevronUp,
   ClipboardPaste,
+  Clock,
   Copy,
-  Dices,
   Eye,
   EyeOff,
-  Flame,
   KeyRound,
   Loader2,
-  Radar,
-  RotateCcw,
-  SlidersHorizontal,
+  Palette,
+  Pin,
+  PinOff,
+  RefreshCw,
   Sparkles,
+  Star,
+  Trash2,
   Wand2,
+  X,
 } from 'lucide-react';
 import {
-  CHEAT_CODES,
-  SCENARIO_CAPSULES,
   assessSlopRisk,
   buildHeroWishPrompt,
   generateRewriteVariants,
-  isMetaBotRequest,
-  pickJargonCards,
   playDeluluSound,
-  type CapsuleId,
-  type CheatCodeId,
-  type IntentTrack,
-  type RewriteVariant,
+  type DeluluLevel,
 } from '@deluluprompt/core';
 import type { BlindspotCard, DesktopLlmSettings } from './global';
+import {
+  DESKTOP_THEMES,
+  THEME_ORDER,
+  ThemeBackdropOrnament,
+  type DesktopThemeId,
+} from './themes';
 
-const SPRING = { type: 'spring' as const, stiffness: 420, damping: 32 };
+const SPRING = { type: 'spring' as const, stiffness: 380, damping: 32 };
 
-const TRACK_LABELS: Record<IntentTrack, string> = {
-  code: '代码',
-  product: '产品',
-  writing: '文案',
-  general: '通用',
-};
+type Stage = 'input' | 'blindspots' | 'result' | 'history' | 'settings';
+
+interface WishHistoryItem {
+  id: string;
+  input: string;
+  output: string;
+  level: DeluluLevel;
+  createdAt: number;
+  starred?: boolean;
+}
+
+const HISTORY_STORAGE_KEY = 'delulu_desktop_history_v1';
+const CONSUMED_STORAGE_KEY = 'delulu_desktop_consumed_v1';
+const THEME_STORAGE_KEY = 'delulu_desktop_theme_v1';
+const MAX_HISTORY = 8;
+const MAX_STARRED = 5;
+const MAX_CONSUMED = 30;
+
+const QUICK_STARTERS = [
+  { label: '帮我改简历', text: '帮我改一下这份产品经理简历，突出我的业务增长结果' },
+  { label: '优化慢查询', text: '帮我优化这段高并发 SQL 慢查询，不要只靠加缓存糊弄' },
+  { label: '写爆款文案', text: '帮我写一篇前 3 秒抓眼球的产品发布文案，不要 AI 套话' },
+];
+
+/**
+ * Security Firewall: never auto-fill API keys, tokens, JWTs, or private keys from clipboard.
+ */
+function isSensitiveCredential(text: string): boolean {
+  const s = text.trim();
+  if (!s) return false;
+  if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/i.test(s)) return true;
+  if (/^(sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{25,}|AKIA[0-9A-Z]{16})$/.test(s)) {
+    return true;
+  }
+  if (/^Bearer\s+[A-Za-z0-9._-]{20,}$/i.test(s)) return true;
+  if (/^eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}$/.test(s)) {
+    return true;
+  }
+  return false;
+}
+
+function isPureUrlOrPath(text: string): boolean {
+  const s = text.trim();
+  if (!s || /\s/.test(s)) return false;
+  return /^[a-z][a-z0-9+.-]*:\/\/\S+$/i.test(s) || /^(\/|~\/|[A-Za-z]:\\)\S+$/.test(s);
+}
+
+function loadStoredTheme(): DesktopThemeId {
+  try {
+    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (
+      raw === 'obsidian' ||
+      raw === 'arcane' ||
+      raw === 'talisman' ||
+      raw === 'wishwall'
+    ) {
+      return raw;
+    }
+  } catch {
+    // ignore
+  }
+  return 'obsidian';
+}
+
+function normalizeClip(text: string): string {
+  return text.trim();
+}
+
+function loadStoredHistory(): WishHistoryItem[] {
+  try {
+    const raw = window.localStorage.getItem(HISTORY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as WishHistoryItem[];
+    return Array.isArray(parsed) ? parsed.slice(0, MAX_HISTORY) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredHistory(items: WishHistoryItem[]) {
+  try {
+    window.localStorage.setItem(
+      HISTORY_STORAGE_KEY,
+      JSON.stringify(items.slice(0, MAX_HISTORY))
+    );
+  } catch {
+    // ignore storage error
+  }
+}
+
+function loadConsumedList(): string[] {
+  try {
+    const raw = window.localStorage.getItem(CONSUMED_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as string[];
+    return Array.isArray(parsed) ? parsed.slice(0, MAX_CONSUMED) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveConsumedList(list: string[]) {
+  try {
+    window.localStorage.setItem(
+      CONSUMED_STORAGE_KEY,
+      JSON.stringify(list.slice(0, MAX_CONSUMED))
+    );
+  } catch {
+    // ignore storage error
+  }
+}
+
+function formatRelativeTime(ts: number): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return '刚刚';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} 小时前`;
+  return `${Math.floor(diffSec / 86400)} 天前`;
+}
 
 const PROVIDER_PRESETS: Record<
   DesktopLlmSettings['provider'],
@@ -68,7 +182,7 @@ const PROVIDER_PRESETS: Record<
     model: 'gemini-2.5-flash',
   },
   custom: {
-    label: '自定义地址',
+    label: '自定义',
     baseUrl: '',
     model: '',
   },
@@ -82,44 +196,227 @@ const DEFAULT_CFG: DesktopLlmSettings = {
   model: 'deepseek-chat',
 };
 
-export const App: React.FC = () => {
-  const [sourceText, setSourceText] = useState('');
-  const [selectedVariantId, setSelectedVariantId] =
-    useState<RewriteVariant['id']>('potato');
-  const [customFinalPrompt, setCustomFinalPrompt] = useState<string | null>(null);
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiSourceLabel, setAiSourceLabel] = useState<'local' | 'ai'>('local');
-  const [showLocalDraftWhenAiReady, setShowLocalDraftWhenAiReady] = useState(false);
+const INTENSITY_OPTIONS: Array<{ id: DeluluLevel; label: string }> = [
+  { id: 'mild', label: '克制' },
+  { id: 'potato', label: '100×' },
+  { id: 'xqc', label: '狂暴' },
+];
 
-  // 2-Step Cognitive Breakthrough State: Blind-Spot Discovery Cards
+interface IconDockButtonProps {
+  label: string;
+  active?: boolean;
+  statusDot?: boolean;
+  badgeDot?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}
+
+const IconDockButton: React.FC<IconDockButtonProps> = ({
+  label,
+  active = false,
+  statusDot = false,
+  badgeDot = false,
+  onClick,
+  children,
+}) => (
+  <button
+    type="button"
+    title={label}
+    aria-label={label}
+    data-active={active ? 'true' : 'false'}
+    onClick={onClick}
+    className="dp-dock-btn relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50"
+  >
+    {children}
+    {statusDot && (
+      <span
+        className="absolute right-1 bottom-1 h-1.5 w-1.5 rounded-full"
+        style={{ background: 'var(--dp-status-ok)' }}
+      />
+    )}
+    {badgeDot && !statusDot && (
+      <span
+        className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full"
+        style={{ background: 'var(--dp-accent)' }}
+      />
+    )}
+  </button>
+);
+
+export const App: React.FC = () => {
+  const [stage, setStage] = useState<Stage>('input');
+  const [sourceText, setSourceText] = useState('');
+  const [level, setLevel] = useState<DeluluLevel>('potato');
+
+  // Stage 2: Blind-spot discovery
   const [blindspots, setBlindspots] = useState<BlindspotCard[]>([]);
-  const [selectedBlindspotIds, setSelectedBlindspotIds] = useState<string[]>([]);
-  const [scopeSummary, setScopeSummary] = useState<string>('');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [scopeSummary, setScopeSummary] = useState('');
   const [seenTitles, setSeenTitles] = useState<string[]>([]);
   const [batchIndex, setBatchIndex] = useState(0);
   const [discovering, setDiscovering] = useState(false);
 
-  const [showPresets, setShowPresets] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
-  const [showKeyText, setShowKeyText] = useState(false);
-  const [llmCfg, setLlmCfg] = useState<DesktopLlmSettings>(DEFAULT_CFG);
-  const [testStatus, setTestStatus] = useState<string | null>(null);
-  const [testing, setTesting] = useState(false);
+  // Stage 3: Final editable prompt
+  const [finalPrompt, setFinalPrompt] = useState('');
+  const [resultEngine, setResultEngine] = useState<'personal' | 'cloud' | 'local'>('local');
+  const [generating, setGenerating] = useState(false);
 
-  const [capsule, setCapsule] = useState<CapsuleId | null>(null);
-  const [cheatCodes, setCheatCodes] = useState<CheatCodeId[]>([
-    'empirical',
-    'lockBaseline',
-  ]);
-  const [selectedJargon, setSelectedJargon] = useState<string[]>([]);
-  const [boost, setBoost] = useState(0);
+  // Settings
+  const [llmCfg, setLlmCfg] = useState<DesktopLlmSettings>(DEFAULT_CFG);
+  const [autoLaunch, setAutoLaunch] = useState(false);
+  const [showKeyText, setShowKeyText] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testStatus, setTestStatus] = useState<string | null>(null);
+
   const [toast, setToast] = useState<string | null>(null);
+  const [pinned, setPinned] = useState(true);
+  const [themeId, setThemeId] = useState<DesktopThemeId>(() => loadStoredTheme());
+  const theme = DESKTOP_THEMES[themeId];
+  const [history, setHistory] = useState<WishHistoryItem[]>(() =>
+    loadStoredHistory()
+  );
+  const [copiedHistoryId, setCopiedHistoryId] = useState<string | null>(null);
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const consumedRef = useRef<string[]>(loadConsumedList());
+  const lastOptimizedRef = useRef<boolean>(false);
+  const stageRef = useRef<Stage>(stage);
+  stageRef.current = stage;
 
   const flashToast = (msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast(null), 2000);
+  };
+
+  const switchTheme = (next: DesktopThemeId) => {
+    setThemeId(next);
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, next);
+    } catch {
+      // ignore
+    }
+    playDeluluSound('pop', true);
+    flashToast(`已切换皮肤：${DESKTOP_THEMES[next].shortLabel}`);
+  };
+
+  const cycleTheme = () => {
+    const idx = THEME_ORDER.indexOf(themeId);
+    const next = THEME_ORDER[(idx + 1) % THEME_ORDER.length];
+    switchTheme(next);
+  };
+
+  const markConsumed = (texts: string[]) => {
+    const next = [...consumedRef.current];
+    for (const raw of texts) {
+      const norm = normalizeClip(raw);
+      if (!norm) continue;
+      const idx = next.indexOf(norm);
+      if (idx !== -1) next.splice(idx, 1);
+      next.unshift(norm);
+    }
+    consumedRef.current = next.slice(0, MAX_CONSUMED);
+    saveConsumedList(consumedRef.current);
+  };
+
+  const isConsumed = (text: string): boolean => {
+    const norm = normalizeClip(text);
+    if (!norm) return true;
+    return consumedRef.current.includes(norm);
+  };
+
+  const recordHistory = (
+    input: string,
+    output: string,
+    usedLevel: DeluluLevel
+  ) => {
+    const cleanInput = input.trim();
+    const cleanOutput = output.trim();
+    if (!cleanInput || !cleanOutput) return;
+    markConsumed([cleanInput, cleanOutput]);
+    lastOptimizedRef.current = true;
+    setHistory((prev) => {
+      const starred = prev.filter((item) => item.starred && item.input !== cleanInput);
+      const unstarred = prev.filter((item) => !item.starred && item.input !== cleanInput);
+      const existingStarred = prev.find((item) => item.input === cleanInput)?.starred ?? false;
+      const created: WishHistoryItem = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        input: cleanInput,
+        output: cleanOutput,
+        level: usedLevel,
+        createdAt: Date.now(),
+        starred: existingStarred,
+      };
+      const nextStarred = existingStarred
+        ? [created, ...starred].slice(0, MAX_STARRED)
+        : starred.slice(0, MAX_STARRED);
+      const nextUnstarred = existingStarred
+        ? unstarred.slice(0, MAX_HISTORY)
+        : [created, ...unstarred].slice(0, MAX_HISTORY);
+      const next = [...nextStarred, ...nextUnstarred];
+      saveStoredHistory(next);
+      return next;
+    });
+  };
+
+  const toggleStarHistory = (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    setHistory((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (!target) return prev;
+      const currentStarCount = prev.filter((item) => item.starred).length;
+      if (!target.starred && currentStarCount >= MAX_STARRED) {
+        flashToast(`最多置顶收藏 ${MAX_STARRED} 条常用咒语`);
+        return prev;
+      }
+      const updated = prev.map((item) =>
+        item.id === id ? { ...item, starred: !item.starred } : item
+      );
+      const sorted = [
+        ...updated.filter((i) => i.starred),
+        ...updated.filter((i) => !i.starred),
+      ];
+      saveStoredHistory(sorted);
+      flashToast(!target.starred ? '已星标置顶（不会被新历史覆盖）' : '已取消星标');
+      return sorted;
+    });
+  };
+
+  const syncClipboard = (clipText: string, resetIfConsumed: boolean) => {
+    const clean = normalizeClip(clipText);
+    if (clean && isSensitiveCredential(clean)) {
+      markConsumed([clean]);
+      flashToast('检测到疑似密钥/凭证，已自动拦截不读取');
+      return;
+    }
+    if (clean && !isConsumed(clean)) {
+      setSourceText(clean);
+      setStage('input');
+      setBlindspots([]);
+      setSelectedIds([]);
+      setScopeSummary('');
+      setSeenTitles([]);
+      setBatchIndex(0);
+      setFinalPrompt('');
+      lastOptimizedRef.current = false;
+      window.setTimeout(() => inputRef.current?.focus(), 60);
+      return;
+    }
+
+    if (
+      resetIfConsumed &&
+      (lastOptimizedRef.current || stageRef.current === 'result')
+    ) {
+      setSourceText('');
+      setStage('input');
+      setBlindspots([]);
+      setSelectedIds([]);
+      setScopeSummary('');
+      setSeenTitles([]);
+      setBatchIndex(0);
+      setFinalPrompt('');
+      lastOptimizedRef.current = false;
+      window.setTimeout(() => inputRef.current?.focus(), 60);
+    }
   };
 
   useEffect(() => {
@@ -127,68 +424,47 @@ export const App: React.FC = () => {
     if (!api) return;
 
     void api.getSettings().then(setLlmCfg);
+    void api.getPin().then(setPinned);
+    void api.getAutoLaunch().then(setAutoLaunch);
 
-    const unsubscribe = api.onCapturedText((text) => {
-      setSourceText(text);
-      setCustomFinalPrompt(null);
-      setAiSourceLabel('local');
-      setShowLocalDraftWhenAiReady(false);
-      setBlindspots([]);
-      setSelectedBlindspotIds([]);
-      setScopeSummary('');
-      setSeenTitles([]);
-      setBatchIndex(0);
-      setBoost(0);
-      setCapsule(null);
-      window.setTimeout(() => inputRef.current?.focus(), 60);
+    const unsubPanelShown = api.onPanelShown(({ clipboardText }) => {
+      syncClipboard(clipboardText, true);
     });
+
+    const unsubCaptured = api.onCapturedText((text) => {
+      syncClipboard(text, true);
+    });
+
+    const onWindowFocus = () => {
+      void api.readClipboard().then((clip) => {
+        if (clip) syncClipboard(clip, false);
+      });
+    };
+    window.addEventListener('focus', onWindowFocus);
 
     void api.readClipboard().then((initial) => {
-      if (initial) setSourceText(initial);
+      if (initial) syncClipboard(initial, false);
     });
 
-    return unsubscribe;
+    return () => {
+      unsubPanelShown();
+      unsubCaptured();
+      window.removeEventListener('focus', onWindowFocus);
+    };
   }, []);
 
   const effectiveInput = sourceText.trim();
+  const isUrlOnly = useMemo(() => isPureUrlOrPath(effectiveInput), [effectiveInput]);
   const hasActiveKey = llmCfg.enabled && llmCfg.apiKey.trim().length > 0;
-
-  const variants = useMemo<RewriteVariant[]>(() => {
-    if (!effectiveInput) return [];
-    return generateRewriteVariants(effectiveInput, {
-      capsule,
-      flags: {
-        empirical: cheatCodes.includes('empirical'),
-        safetyRails: cheatCodes.includes('lockBaseline'),
-        noQuickFixes: cheatCodes.includes('noBandAid'),
-      },
-      jargonTerms: selectedJargon,
-      intensityBoost: boost,
-    });
-  }, [effectiveInput, capsule, cheatCodes, selectedJargon, boost]);
-
-  const activeVariant =
-    variants.find((v) => v.id === selectedVariantId) ?? variants[1] ?? variants[0];
-
-  const generatedPrompt = useMemo(() => {
-    if (!activeVariant) return '';
-    return buildHeroWishPrompt(activeVariant.result);
-  }, [activeVariant]);
-
-  const finalPromptText =
-    customFinalPrompt !== null ? customFinalPrompt : generatedPrompt;
-
-  const inputRisk = useMemo(() => assessSlopRisk(effectiveInput), [effectiveInput]);
-
-  const jargonCards = useMemo(
-    () => pickJargonCards(effectiveInput || '代码 性能 产品', 4),
-    [effectiveInput]
+  const risk = useMemo(
+    () => (isUrlOnly ? { score: 0 } : assessSlopRisk(effectiveInput)),
+    [effectiveInput, isUrlOnly]
   );
 
-  const runDiscoverBlindspots = async (isNextBatch = false) => {
+  // Step 1 -> Step 2: Discover blindspots
+  const handleDiscover = async (isNextBatch = false) => {
     if (!effectiveInput) return;
     setDiscovering(true);
-    setCustomFinalPrompt(null);
     playDeluluSound('inject', true);
     const nextIdx = isNextBatch ? batchIndex + 1 : 0;
     const exclude = isNextBatch ? seenTitles : [];
@@ -207,7 +483,8 @@ export const App: React.FC = () => {
             ? [...prev, ...res.cards.map((c) => c.title)]
             : res.cards.map((c) => c.title)
         );
-        setSelectedBlindspotIds(res.cards.slice(0, 2).map((c) => c.id));
+        setSelectedIds(res.cards.slice(0, 2).map((c) => c.id));
+        setStage('blindspots');
         playDeluluSound('pop', true);
       }
     } finally {
@@ -215,55 +492,87 @@ export const App: React.FC = () => {
     }
   };
 
-  const toggleBlindspot = (id: string) => {
-    setSelectedBlindspotIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
-    playDeluluSound('pop', true);
-  };
-
-  const runAiRewrite = async (levelOverride?: 'mild' | 'potato' | 'xqc') => {
+  // Step 2 -> Step 3: Generate final beyond-human prompt
+  const handleGenerate = async (levelOverride?: DeluluLevel) => {
     if (!effectiveInput) return;
-    if (!hasActiveKey) {
-      setShowSettings(true);
-      flashToast('请先配置并启用 API Key');
-      return;
-    }
-    const level =
-      levelOverride ??
-      (selectedVariantId === 'clear'
-        ? 'mild'
-        : selectedVariantId === 'xqc'
-          ? 'xqc'
-          : 'potato');
+    const activeLevel = levelOverride ?? level;
+    setGenerating(true);
+    playDeluluSound(activeLevel === 'xqc' ? 'xqc' : 'inject', true);
 
-    const chosenCards = blindspots.filter((b) =>
-      selectedBlindspotIds.includes(b.id)
-    );
+    const chosenCards = blindspots.filter((b) => selectedIds.includes(b.id));
 
-    setAiLoading(true);
     try {
       const res = await window.deluluDesktop?.llmRewrite({
         input: effectiveInput,
-        level,
+        level: activeLevel,
         scopeSummary: scopeSummary || undefined,
         selectedBlindspots: chosenCards,
       });
       if (res?.ok && res.text) {
-        setCustomFinalPrompt(res.text);
-        setAiSourceLabel('ai');
+        setFinalPrompt(res.text);
+        setResultEngine(res.engine ?? (hasActiveKey ? 'personal' : 'cloud'));
+        recordHistory(effectiveInput, res.text, activeLevel);
+        setStage('result');
         playDeluluSound('success', true);
-        flashToast(
-          chosenCards.length > 0
-            ? `已融合 ${chosenCards.length} 个盲区维度生成专属提示词 ✨`
-            : '已由真 AI 模型深度改写 ✨'
-        );
-      } else {
-        flashToast(`AI 调用失败：${res?.error || '已保留本地结果'}`);
+        return;
       }
+      if (hasActiveKey && res?.error) {
+        flashToast(`AI 调用失败：${res.error}`);
+      }
+
+      const variants = generateRewriteVariants(effectiveInput);
+      const picked =
+        activeLevel === 'mild'
+          ? variants[0]
+          : activeLevel === 'xqc'
+            ? variants[2]
+            : variants[1];
+      const base = buildHeroWishPrompt(picked.result);
+      const prefix = scopeSummary ? `【范围锁定】${scopeSummary}\n\n` : '';
+      const suffix =
+        chosenCards.length > 0
+          ? `\n\n【必须突破的盲区维度】\n${chosenCards
+              .map((c, i) => `${i + 1}. ${c.title}（${c.why}）`)
+              .join('\n')}`
+          : '';
+      const generated = `${prefix}${base}${suffix}`;
+      setFinalPrompt(generated);
+      setResultEngine('local');
+      recordHistory(effectiveInput, generated, activeLevel);
+      setStage('result');
+      playDeluluSound('success', true);
     } finally {
-      setAiLoading(false);
+      setGenerating(false);
     }
+  };
+
+  const handlePasteBack = async () => {
+    if (!finalPrompt.trim()) return;
+    markConsumed([effectiveInput, finalPrompt]);
+    lastOptimizedRef.current = true;
+    playDeluluSound('success', true);
+    if (window.deluluDesktop) {
+      const res = await window.deluluDesktop.pasteBack(finalPrompt);
+      if (res && !res.ok) {
+        flashToast('已复制到剪贴板！请按 ⌘V 粘贴');
+      }
+    } else {
+      await navigator.clipboard.writeText(finalPrompt);
+      flashToast('已复制到剪贴板');
+    }
+  };
+
+  const handleCopyOnly = async () => {
+    if (!finalPrompt.trim()) return;
+    markConsumed([effectiveInput, finalPrompt]);
+    lastOptimizedRef.current = true;
+    playDeluluSound('pop', true);
+    if (window.deluluDesktop) {
+      await window.deluluDesktop.copyOnly(finalPrompt);
+    } else {
+      await navigator.clipboard.writeText(finalPrompt);
+    }
+    flashToast('已复制（不会自动发送）');
   };
 
   const handleSaveAndTest = async () => {
@@ -274,7 +583,7 @@ export const App: React.FC = () => {
 
     if (!llmCfg.apiKey.trim()) {
       setTesting(false);
-      setTestStatus('⚠️ 请先粘贴 API Key');
+      setTestStatus('请先粘贴 API Key');
       return;
     }
 
@@ -290,712 +599,984 @@ export const App: React.FC = () => {
         enabled: true,
       });
       if (enabledCfg) setLlmCfg(enabledCfg);
-      setTestStatus('✅ 连接成功！已自动启用 AI 深度改写');
+      setTestStatus('连接成功，已自动启用真 AI 引擎');
       playDeluluSound('success', true);
     } else {
-      setTestStatus(`❌ 连接失败：${res?.error || '请检查地址或密钥'}`);
+      setTestStatus(`连接失败：${res?.error || '请检查地址或密钥'}`);
     }
   };
 
-  // Keyboard shortcuts
+  const handleOpenHistoryItem = (item: WishHistoryItem) => {
+    setSourceText(item.input);
+    setFinalPrompt(item.output);
+    setLevel(item.level);
+    setBlindspots([]);
+    setSelectedIds([]);
+    lastOptimizedRef.current = true;
+    setStage('result');
+    playDeluluSound('pop', true);
+  };
+
+  const handleCopyHistoryItem = async (
+    e: React.MouseEvent,
+    item: WishHistoryItem
+  ) => {
+    e.stopPropagation();
+    markConsumed([item.input, item.output]);
+    if (window.deluluDesktop) {
+      await window.deluluDesktop.copyOnly(item.output);
+    } else {
+      await navigator.clipboard.writeText(item.output);
+    }
+    setCopiedHistoryId(item.id);
+    playDeluluSound('pop', true);
+    flashToast('已复制历史终稿');
+    window.setTimeout(() => setCopiedHistoryId(null), 1600);
+  };
+
+  const handleClearHistory = () => {
+    setHistory([]);
+    saveStoredHistory([]);
+    flashToast('已清空近期历史');
+  };
+
+  const togglePin = async () => {
+    const next = !pinned;
+    setPinned(next);
+    await window.deluluDesktop?.setPin(next);
+    flashToast(next ? '已钉在桌面最前' : '已取消置顶');
+  };
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        if (showSettings) {
-          setShowSettings(false);
-        } else {
-          window.deluluDesktop?.hide();
-        }
-      } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && finalPromptText) {
+        if (stage === 'settings' || stage === 'history') setStage('input');
+        else if (stage === 'result')
+          setStage(blindspots.length > 0 ? 'blindspots' : 'input');
+        else if (stage === 'blindspots') setStage('input');
+        else window.deluluDesktop?.hide();
+      } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
         e.preventDefault();
-        void handlePasteBack();
-      } else if (e.key === '1' && (e.metaKey || e.ctrlKey)) {
-        setSelectedVariantId('clear');
-        setCustomFinalPrompt(null);
-        setAiSourceLabel('local');
-      } else if (e.key === '2' && (e.metaKey || e.ctrlKey)) {
-        setSelectedVariantId('potato');
-        setCustomFinalPrompt(null);
-        setAiSourceLabel('local');
-      } else if (e.key === '3' && (e.metaKey || e.ctrlKey)) {
-        setSelectedVariantId('xqc');
-        setCustomFinalPrompt(null);
-        setAiSourceLabel('local');
+        if (stage === 'input' && effectiveInput && !discovering) {
+          void handleDiscover(false);
+        } else if (stage === 'blindspots' && !generating) {
+          void handleGenerate();
+        } else if (stage === 'result' && finalPrompt) {
+          void handlePasteBack();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  const handlePasteBack = async () => {
-    if (!finalPromptText) return;
-    playDeluluSound('success', true);
-    if (window.deluluDesktop) {
-      const res = await window.deluluDesktop.pasteBack(finalPromptText);
-      if (res && !res.ok) {
-        flashToast('已复制到剪贴板！请按 ⌘V 粘贴（开启辅助功能可自动填入）');
-      }
-    } else {
-      await navigator.clipboard.writeText(finalPromptText);
-      flashToast('已复制到剪贴板');
-    }
-  };
-
-  const handleCopyOnly = async () => {
-    if (!finalPromptText) return;
-    playDeluluSound('pop', true);
-    if (window.deluluDesktop) {
-      await window.deluluDesktop.copyOnly(finalPromptText);
-    } else {
-      await navigator.clipboard.writeText(finalPromptText);
-    }
-    flashToast('已复制，不会自动发送');
-  };
-
-  const isXqc = selectedVariantId === 'xqc';
-
   return (
-    <div className="flex h-screen w-screen items-start justify-center p-2 font-sans select-none">
+    <div className="flex h-screen w-screen items-center justify-center p-2 font-sans select-none">
       <div
-        className={`flex h-full w-full flex-col overflow-hidden rounded-2xl border bg-[#09090B] text-zinc-100 shadow-[0_24px_70px_rgba(0,0,0,0.75)] ${
-          isXqc ? 'border-red-500/60' : 'border-white/15'
-        }`}
+        data-theme={themeId}
+        className={`dp-shell relative flex h-full w-full flex-col overflow-hidden rounded-2xl border transition-colors duration-300 ${theme.extraShellClass}`}
       >
-        {/* Draggable Header */}
-        <div className="drag-region flex items-center justify-between border-b border-white/10 px-4 py-2.5">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-amber-300" />
-            <span className="text-sm font-bold tracking-tight">
-              DeluluPrompt
-            </span>
-            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-medium text-zinc-300">
-              v0.7.1
-            </span>
-            {effectiveInput && isMetaBotRequest(effectiveInput) && !showSettings ? (
-              <span className="rounded-full bg-violet-500/20 px-2 py-0.5 text-[10px] font-semibold text-violet-300">
-                🤖 造 Bot 元提示词
+        <ThemeBackdropOrnament theme={themeId} />
+
+        {/* Fixed 48px Single-Line Header (Inset divider, zero text wrapping possible) */}
+        <header
+          className="drag-region relative z-10 mx-5 flex h-12 shrink-0 items-center justify-between gap-3 border-b"
+          style={{ borderColor: 'var(--dp-divider)' }}
+        >
+          <div className="flex min-w-0 items-center gap-2 whitespace-nowrap">
+            {themeId === 'talisman' ? (
+              <span
+                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] font-talisman text-[11px] font-bold leading-none"
+                style={{
+                  border: '1.5px solid #C73322',
+                  background: 'rgba(199, 51, 34, 0.12)',
+                  color: '#B52516',
+                }}
+              >
+                妄
               </span>
             ) : (
-              activeVariant &&
-              !showSettings && (
-                <span className="rounded-full bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
-                  {TRACK_LABELS[activeVariant.result.track]}轨道
-                </span>
-              )
+              <Sparkles
+                className="h-4 w-4 shrink-0"
+                style={{ color: 'var(--dp-accent)' }}
+              />
+            )}
+            <span
+              className={`truncate text-sm font-semibold leading-none ${theme.titleFontClass}`}
+              style={{ color: 'var(--dp-text)' }}
+            >
+              DeluluPrompt
+            </span>
+            {theme.brandSuffix && (
+              <span
+                className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium leading-none"
+                style={{
+                  border: '1px solid var(--dp-divider)',
+                  background: 'var(--dp-surface)',
+                  color: 'var(--dp-muted)',
+                }}
+              >
+                {theme.brandSuffix}
+              </span>
             )}
           </div>
-          <div className="no-drag flex items-center gap-1.5 text-[10px] text-zinc-400">
-            <button
-              type="button"
-              onClick={() => setShowSettings((v) => !v)}
-              title="配置大模型 API Key（本地存储）"
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition ${
-                hasActiveKey
-                  ? 'border-emerald-400/40 bg-emerald-400/15 text-emerald-300'
-                  : showSettings
-                    ? 'border-amber-400/50 bg-amber-400/15 text-amber-200'
-                    : 'border-white/10 bg-white/5 text-zinc-300 hover:text-white'
-              }`}
+
+          {/* Fixed-width 28x28 Icon Dock: mathematically immune to CJK vertical wrapping */}
+          <div className="no-drag flex shrink-0 items-center gap-1">
+            <IconDockButton
+              label={`切换皮肤：当前「${theme.shortLabel}」（极夜 / 星象 / 灵符 / 许愿墙）`}
+              onClick={cycleTheme}
             >
-              <KeyRound className="h-3 w-3" />
-              <span>{hasActiveKey ? 'AI 已连接' : 'API Key'}</span>
-            </button>
+              <Palette className="h-3.5 w-3.5" />
+            </IconDockButton>
+
+            <IconDockButton
+              label={`${theme.historyButtonLabel}（${history.length} 条）`}
+              active={stage === 'history'}
+              badgeDot={history.length > 0 && stage !== 'history'}
+              onClick={() =>
+                setStage((s) => (s === 'history' ? 'input' : 'history'))
+              }
+            >
+              <Clock className="h-3.5 w-3.5" />
+            </IconDockButton>
+
+            <IconDockButton
+              label={pinned ? '已钉在桌面最前（点击取消）' : '钉在桌面最前'}
+              active={pinned}
+              onClick={() => void togglePin()}
+            >
+              {pinned ? (
+                <Pin className="h-3.5 w-3.5" />
+              ) : (
+                <PinOff className="h-3.5 w-3.5" />
+              )}
+            </IconDockButton>
+
+            <IconDockButton
+              label={
+                hasActiveKey
+                  ? `${theme.apiConnectedLabel}（点击打开设置）`
+                  : theme.apiSetupLabel
+              }
+              active={stage === 'settings'}
+              statusDot={hasActiveKey}
+              onClick={() =>
+                setStage((s) => (s === 'settings' ? 'input' : 'settings'))
+              }
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+            </IconDockButton>
+
             <button
               type="button"
               onClick={() => window.deluluDesktop?.hide()}
-              className="rounded px-1.5 py-0.5 hover:bg-white/10 hover:text-zinc-100"
+              aria-label="隐藏窗口 (ESC)"
+              title="隐藏窗口 (ESC)"
+              className="dp-dock-btn ml-0.5 inline-flex h-7 shrink-0 items-center justify-center rounded-lg px-1.5 text-[10px] font-medium leading-none whitespace-nowrap transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50"
             >
               ESC
             </button>
           </div>
-        </div>
+        </header>
 
-        {/* Inline API Key Settings View */}
-        {showSettings ? (
-          <div className="flex flex-1 flex-col justify-between overflow-y-auto p-4 text-xs">
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-sm font-bold text-zinc-100">
-                    配置桌面端 API Key（仅存本机）
-                  </h2>
-                  <p className="mt-0.5 text-[11px] text-zinc-400">
-                    开启后可直接调用真实大模型，生成 100% 定制的许愿式提示词
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowSettings(false)}
-                  className="rounded-lg border border-white/10 px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-white/10"
-                >
-                  返回
-                </button>
-              </div>
-
-              <label className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5">
-                <span className="font-medium text-zinc-200">启用真 AI 大模型改写</span>
-                <input
-                  type="checkbox"
-                  checked={llmCfg.enabled}
-                  onChange={(e) =>
-                    setLlmCfg((c) => ({ ...c, enabled: e.target.checked }))
-                  }
-                  className="accent-amber-400"
-                />
-              </label>
-
-              <div>
-                <div className="mb-1 text-[11px] text-zinc-400">服务商预设</div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(
-                    Object.entries(PROVIDER_PRESETS) as Array<
-                      [
-                        DesktopLlmSettings['provider'],
-                        { label: string; baseUrl: string; model: string },
-                      ]
+        {/* Single Focused Main Stage */}
+        <div className="relative z-10 flex flex-1 flex-col overflow-hidden">
+          <AnimatePresence mode="wait">
+            {/* STAGE 1: CALM SPOTLIGHT INPUT */}
+            {stage === 'input' && (
+              <motion.div
+                key="stage-input"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={SPRING}
+                className="flex flex-1 flex-col justify-between p-5"
+              >
+                <div className="flex flex-1 flex-col overflow-hidden">
+                  <div className="mb-2.5 flex items-center justify-between gap-2 text-xs">
+                    <span
+                      className="truncate"
+                      style={{ color: 'var(--dp-muted)' }}
                     >
-                  ).map(([id, preset]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() =>
-                        setLlmCfg((c) => ({
-                          ...c,
-                          provider: id,
-                          baseUrl: preset.baseUrl || c.baseUrl,
-                          model: preset.model || c.model,
-                        }))
-                      }
-                      className={`rounded-lg border px-2 py-1.5 text-[11px] font-medium transition ${
-                        llmCfg.provider === id
-                          ? 'border-amber-400/60 bg-amber-400/15 text-amber-200'
-                          : 'border-white/10 bg-white/[0.02] text-zinc-300 hover:border-white/25'
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <div className="mb-1 text-[11px] text-zinc-400">
-                  API Key（sk-...）
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type={showKeyText ? 'text' : 'password'}
-                    value={llmCfg.apiKey}
-                    onChange={(e) =>
-                      setLlmCfg((c) => ({ ...c, apiKey: e.target.value }))
-                    }
-                    placeholder="sk-..."
-                    className="w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 font-mono text-xs text-zinc-100 outline-none focus:border-amber-400/60"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowKeyText((v) => !v)}
-                    className="rounded-xl border border-white/15 bg-white/5 p-2 text-zinc-300 hover:bg-white/10"
-                  >
-                    {showKeyText ? (
-                      <EyeOff className="h-4 w-4" />
-                    ) : (
-                      <Eye className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <div className="mb-1 text-[11px] text-zinc-400">Base URL</div>
-                <input
-                  type="text"
-                  value={llmCfg.baseUrl}
-                  onChange={(e) =>
-                    setLlmCfg((c) => ({ ...c, baseUrl: e.target.value }))
-                  }
-                  placeholder="https://api.deepseek.com/v1"
-                  className="w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 font-mono text-xs text-zinc-100 outline-none focus:border-amber-400/60"
-                />
-              </div>
-
-              <div>
-                <div className="mb-1 text-[11px] text-zinc-400">模型名称</div>
-                <input
-                  type="text"
-                  value={llmCfg.model}
-                  onChange={(e) =>
-                    setLlmCfg((c) => ({ ...c, model: e.target.value }))
-                  }
-                  placeholder="deepseek-chat / gpt-4o-mini"
-                  className="w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2 font-mono text-xs text-zinc-100 outline-none focus:border-amber-400/60"
-                />
-              </div>
-
-              {testStatus && (
-                <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-[11px] text-zinc-200">
-                  {testStatus}
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              disabled={testing}
-              onClick={() => void handleSaveAndTest()}
-              className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-400 py-2.5 text-xs font-bold text-zinc-950 transition hover:bg-amber-300 disabled:opacity-60"
-            >
-              {testing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              <span>{testing ? '正在测试连通性...' : '保存并测试连接'}</span>
-            </button>
-          </div>
-        ) : (
-          <>
-            {/* 1. Captured Live Raw Input */}
-            <div className="px-4 pt-3 pb-2">
-              <div className="mb-1 flex items-center justify-between text-[11px]">
-                <span className="text-zinc-400">
-                  原始输入（来自选中文字 / 剪贴板）
-                </span>
-                {effectiveInput && (
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                      inputRisk.score >= 70
-                        ? 'border-red-500/40 bg-red-500/15 text-red-300'
-                        : 'border-amber-400/40 bg-amber-400/15 text-amber-200'
-                    }`}
-                  >
-                    <Flame className="h-3 w-3" />
-                    <span>敷衍风险 {inputRisk.score}% → 3%</span>
-                  </span>
-                )}
-              </div>
-              <textarea
-                ref={inputRef}
-                rows={2}
-                value={sourceText}
-                onChange={(e) => {
-                  setSourceText(e.target.value);
-                  setCustomFinalPrompt(null);
-                  setAiSourceLabel('local');
-                  setShowLocalDraftWhenAiReady(false);
-                  setBlindspots([]);
-                  setSelectedBlindspotIds([]);
-                  setScopeSummary('');
-                  setSeenTitles([]);
-                  setBatchIndex(0);
-                }}
-                placeholder="在 Cursor / Claude / 微信选中一句话后按 ⌥K（Alt+K），或直接粘贴到这里…"
-                className="w-full resize-none rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs leading-relaxed text-zinc-200 outline-none placeholder:text-zinc-500 focus:border-amber-400/50"
-              />
-            </div>
-
-            {/* 2. HERO SLOT: Ready-to-Send Generated Wish Prompt */}
-            <div className="flex flex-1 flex-col overflow-hidden px-4 pb-2.5">
-              {!effectiveInput ? (
-                <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-white/15 p-6 text-center text-xs leading-relaxed text-zinc-400">
-                  先在任意 AI 客户端选中你的提示词，按{' '}
-                  <span className="mx-1 rounded bg-white/10 px-1.5 py-0.5 text-zinc-200">
-                    ⌥K / Alt+K
-                  </span>{' '}
-                  即可生成可直接发送的许愿式提示词
-                </div>
-              ) : (
-                <>
-                  <div
-                    className={`flex flex-1 flex-col overflow-hidden rounded-2xl border p-3 transition ${
-                      isXqc
-                        ? 'border-red-500/60 bg-red-500/[0.08]'
-                        : 'border-amber-400/55 bg-amber-400/[0.06]'
-                    }`}
-                  >
-                    <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px]">
-                      <span
-                        className={`inline-flex items-center gap-1.5 font-bold ${
-                          isXqc ? 'text-red-300' : 'text-amber-300'
-                        }`}
-                      >
-                        <Sparkles className="h-3.5 w-3.5" />
-                        <span>
-                          {effectiveInput && isMetaBotRequest(effectiveInput)
-                            ? `可直接贴入 Bot 的系统提示词（${aiSourceLabel === 'ai' ? 'AI 定制' : activeVariant?.title}）`
-                            : `最终许愿式提示词（${aiSourceLabel === 'ai' ? 'AI 定制' : activeVariant?.title}）`}
+                      {theme.inputPromptHint}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {effectiveInput && risk.score > 0 && (
+                        <span
+                          className="whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium leading-none"
+                          style={{
+                            background: 'var(--dp-risk-bg)',
+                            border: '1px solid var(--dp-risk-border)',
+                            color: 'var(--dp-risk-fg)',
+                          }}
+                        >
+                          敷衍风险 {risk.score}%
                         </span>
-                      </span>
-                      <div className="flex items-center gap-1.5">
+                      )}
+                      {effectiveInput && (
                         <button
                           type="button"
-                          disabled={aiLoading}
-                          onClick={() => void runAiRewrite()}
-                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition ${
-                            hasActiveKey
-                              ? 'border-emerald-400/40 bg-emerald-400/15 text-emerald-200 hover:bg-emerald-400/25'
-                              : 'border-white/15 bg-white/5 text-zinc-300 hover:bg-white/10'
-                          }`}
+                          onClick={() => {
+                            setSourceText('');
+                            lastOptimizedRef.current = false;
+                            inputRef.current?.focus();
+                          }}
+                          aria-label="清空输入"
+                          title="清空输入"
+                          className="dp-dock-btn inline-flex h-5 w-5 items-center justify-center rounded-md transition"
                         >
-                          {aiLoading ? (
-                            <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                          ) : (
-                            <Wand2 className="h-2.5 w-2.5" />
-                          )}
-                          <span>{aiLoading ? '生成中…' : 'AI 深度改写'}</span>
+                          <X className="h-3 w-3" />
                         </button>
-                        {customFinalPrompt !== null && blindspots.length > 0 && (
+                      )}
+                    </div>
+                  </div>
+
+                  <textarea
+                    ref={inputRef}
+                    value={sourceText}
+                    onChange={(e) => {
+                      setSourceText(e.target.value);
+                      lastOptimizedRef.current = false;
+                    }}
+                    placeholder={theme.inputPlaceholder}
+                    className="dp-input-box min-h-[140px] w-full flex-1 resize-none break-words rounded-2xl p-4 text-sm leading-relaxed outline-none transition"
+                  />
+
+                  {/* Zero-friction Starter Chips when input is empty */}
+                  {!effectiveInput && (
+                    <div className="mt-2.5 flex shrink-0 flex-wrap items-center gap-1.5">
+                      <span
+                        className="text-[11px]"
+                        style={{ color: 'var(--dp-subtle)' }}
+                      >
+                        试试一句：
+                      </span>
+                      {QUICK_STARTERS.map((chip) => (
+                        <button
+                          key={chip.label}
+                          type="button"
+                          onClick={() => {
+                            setSourceText(chip.text);
+                            lastOptimizedRef.current = false;
+                            playDeluluSound('pop', true);
+                            inputRef.current?.focus();
+                          }}
+                          className="dp-card whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] transition"
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Subtle Recent History Strip (Latest 3 items) */}
+                  {history.length > 0 && (
+                    <div className="mt-3 shrink-0">
+                      <div
+                        className="mb-1.5 flex items-center justify-between text-[11px]"
+                        style={{ color: 'var(--dp-subtle)' }}
+                      >
+                        <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                          <Clock className="h-3 w-3" />
+                          {theme.recentStripLabel}
+                        </span>
+                        {history.length > 3 && (
                           <button
                             type="button"
-                            onClick={() => {
-                              setCustomFinalPrompt(null);
-                              setAiSourceLabel('local');
-                            }}
-                            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-amber-300 hover:bg-white/10"
+                            onClick={() => setStage('history')}
+                            className="whitespace-nowrap transition hover:opacity-80"
+                            style={{ color: 'var(--dp-muted)' }}
                           >
-                            <RotateCcw className="h-2.5 w-2.5" />
-                            重选盲区
+                            查看全部 {history.length} 条 →
                           </button>
                         )}
                       </div>
-                    </div>
-                    {hasActiveKey &&
-                    customFinalPrompt === null &&
-                    !showLocalDraftWhenAiReady ? (
-                      blindspots.length > 0 ? (
-                        <div className="flex flex-1 flex-col justify-between gap-2.5 overflow-y-auto rounded-lg bg-black/30 p-3">
-                          <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <span className="font-semibold text-amber-200">
-                              🧠 AI 挖出的盲区（第 {batchIndex + 1} 批 · 勾你想要的）
-                            </span>
-                            <button
-                              type="button"
-                              disabled={discovering}
-                              onClick={() => void runDiscoverBlindspots(true)}
-                              className="shrink-0 rounded border border-white/15 px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-white/10 disabled:opacity-50"
+                      <div className="space-y-1">
+                        {history.slice(0, 3).map((item) => {
+                          const copied = copiedHistoryId === item.id;
+                          return (
+                            <div
+                              key={item.id}
+                              onClick={() => handleOpenHistoryItem(item)}
+                              className="dp-card group flex cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-1.5 transition"
                             >
-                              {discovering ? '生成中…' : '换一批全新角度'}
-                            </button>
-                          </div>
-
-                          {scopeSummary && (
-                            <div className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-1.5 text-[10px] leading-snug text-emerald-200">
-                              🎯 {scopeSummary}
-                            </div>
-                          )}
-
-                          <div className="grid grid-cols-2 gap-2">
-                            {blindspots.map((card) => {
-                              const picked = selectedBlindspotIds.includes(card.id);
-                              return (
-                                <button
-                                  key={card.id}
-                                  type="button"
-                                  onClick={() => toggleBlindspot(card.id)}
-                                  className={`rounded-xl border p-2.5 text-left transition ${
-                                    picked
-                                      ? 'border-amber-400/75 bg-amber-400/15 text-zinc-50'
-                                      : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25'
-                                  }`}
+                              <div className="flex min-w-0 flex-1 items-center gap-2">
+                                <span
+                                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                                  style={{ background: 'var(--dp-accent)' }}
+                                />
+                                <span
+                                  className="truncate text-xs"
+                                  style={{ color: 'var(--dp-muted)' }}
                                 >
-                                  <div className="flex items-center justify-between gap-1 text-[10px]">
-                                    <span className="font-bold text-amber-300">
-                                      {card.tag}
-                                    </span>
-                                    {picked && (
-                                      <Check className="h-3 w-3 text-amber-300" />
-                                    )}
-                                  </div>
-                                  <div className="mt-1 text-[11px] font-bold leading-snug">
-                                    {card.title}
-                                  </div>
-                                  <div className="mt-1 line-clamp-2 text-[10px] leading-snug text-zinc-400">
-                                    {card.why}
-                                  </div>
+                                  {item.input}
+                                </span>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-2">
+                                <span
+                                  className="whitespace-nowrap text-[10px]"
+                                  style={{ color: 'var(--dp-subtle)' }}
+                                >
+                                  {formatRelativeTime(item.createdAt)}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) =>
+                                    void handleCopyHistoryItem(e, item)
+                                  }
+                                  className={`whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10px] transition ${
+                                    copied
+                                      ? 'opacity-100'
+                                      : 'opacity-0 group-hover:opacity-100'
+                                  }`}
+                                  style={{
+                                    color: copied
+                                      ? 'var(--dp-status-ok)'
+                                      : 'var(--dp-text)',
+                                    background: 'var(--dp-surface-hover)',
+                                  }}
+                                >
+                                  {copied ? '已复制' : '复制终稿'}
                                 </button>
-                              );
-                            })}
-                          </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
 
-                          <button
-                            type="button"
-                            disabled={aiLoading}
-                            onClick={() => void runAiRewrite()}
-                            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-400 py-2 text-xs font-bold text-zinc-950 transition hover:bg-amber-300 disabled:opacity-60"
-                          >
-                            {aiLoading ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Wand2 className="h-3.5 w-3.5" />
-                            )}
-                            <span>
-                              {aiLoading
-                                ? '正在融合盲区生成掀桌子提示词…'
-                                : `融合已选 ${selectedBlindspotIds.length} 个盲区 → 生成终极许愿提示词`}
-                            </span>
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-lg bg-black/30 p-5 text-center">
-                          <div className="text-xs leading-relaxed text-zinc-300">
-                            {isMetaBotRequest(effectiveInput)
-                              ? '已识别为「造 Bot 元提示词」：先让 AI 挖出你没想到的 4 个高阶盲区，再合成顶级系统提示词。'
-                              : '人说不出超出自己认知的需求，但能 1 秒认出来。先让 AI 挖出 4 个你没想到的盲区与掀桌子方向！'}
-                          </div>
-                          <div className="flex flex-wrap items-center justify-center gap-2">
-                            <button
-                              type="button"
-                              disabled={discovering || aiLoading}
-                              onClick={() => void runDiscoverBlindspots(false)}
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-bold text-zinc-950 shadow-[0_0_24px_rgba(245,158,11,0.3)] transition hover:bg-amber-300 disabled:opacity-60"
-                            >
-                              {discovering ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <Radar className="h-3.5 w-3.5" />
-                              )}
-                              <span>
-                                {discovering
-                                  ? '正在探测隐藏盲区…'
-                                  : '第 1 步：挖出我没想到的盲区'}
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={aiLoading || discovering}
-                              onClick={() => void runAiRewrite()}
-                              className="inline-flex items-center gap-1 rounded-xl border border-white/15 px-3 py-2.5 text-[11px] text-zinc-300 hover:bg-white/10 disabled:opacity-50"
-                            >
-                              <Wand2 className="h-3 w-3" />
-                              <span>{aiLoading ? '生成中…' : '直接一步生成'}</span>
-                            </button>
-                          </div>
-                        </div>
-                      )
+                {/* Equal-Height 40px Dual Action Row */}
+                <div className="mt-4 grid shrink-0 grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    disabled={!effectiveInput || generating || discovering}
+                    onClick={() => void handleGenerate()}
+                    className="dp-btn-secondary inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-4 text-xs font-semibold transition active:scale-[0.98] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50"
+                  >
+                    {generating ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
-                      <textarea
-                        value={finalPromptText}
-                        onChange={(e) => setCustomFinalPrompt(e.target.value)}
-                        className="w-full flex-1 resize-none rounded-lg bg-black/35 p-2.5 text-xs leading-relaxed text-zinc-50 outline-none focus:ring-1 focus:ring-amber-400/40"
-                      />
+                      <Wand2 className="h-3.5 w-3.5" />
                     )}
+                    <span>{generating ? '许愿中…' : '一键许愿'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!effectiveInput || discovering || generating}
+                    onClick={() => void handleDiscover(false)}
+                    className="dp-btn-primary inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-4 text-xs font-bold transition active:scale-[0.98] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50"
+                  >
+                    {discovering ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {discovering ? '正在生成引导…' : '引导许愿 ⌘↵'}
+                    </span>
+                  </button>
+                </div>
+              </motion.div>
+            )}
+
+            {/* STAGE 2: CLEAN BLIND-SPOT PICKER */}
+            {stage === 'blindspots' && (
+              <motion.div
+                key="stage-blindspots"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={SPRING}
+                className="flex flex-1 flex-col justify-between p-5"
+              >
+                <div className="flex flex-1 flex-col overflow-hidden">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setStage('input')}
+                      className="inline-flex items-center gap-1 whitespace-nowrap text-xs transition hover:opacity-80"
+                      style={{ color: 'var(--dp-muted)' }}
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      <span>改原话</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={discovering}
+                      onClick={() => void handleDiscover(true)}
+                      className="dp-btn-secondary inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] transition disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        className={`h-3 w-3 ${discovering ? 'animate-spin' : ''}`}
+                      />
+                      <span>换一批（第 {batchIndex + 1} 批）</span>
+                    </button>
                   </div>
 
-                  {/* 3. Style Reference Templates */}
-                  <div className="mt-2.5">
-                    <div className="mb-1.5 flex items-center justify-between text-[10px] text-zinc-500">
-                      <span>参考风格模板 · 点选即时切换上方成品</span>
-                      <span>快捷键 ⌘1 / ⌘2 / ⌘3</span>
+                  {scopeSummary && (
+                    <div
+                      className="mt-3 rounded-xl px-3.5 py-2 text-xs leading-relaxed"
+                      style={{
+                        background: 'var(--dp-scope-bg)',
+                        border: '1px solid var(--dp-scope-border)',
+                        color: 'var(--dp-scope-fg)',
+                      }}
+                    >
+                      🎯 {scopeSummary}
                     </div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {variants.map((variant, idx) => {
-                        const selected = variant.id === selectedVariantId;
-                        return (
-                          <motion.button
-                            key={variant.id}
-                            type="button"
-                            whileTap={{ scale: 0.97 }}
-                            transition={SPRING}
-                            onClick={() => {
-                              setSelectedVariantId(variant.id);
-                              setCustomFinalPrompt(null);
-                              setAiSourceLabel('local');
-                              playDeluluSound(
-                                variant.id === 'xqc' ? 'xqc' : 'pop',
-                                true
-                              );
-                            }}
-                            className={`rounded-xl border px-2.5 py-2 text-left transition ${
-                              selected
-                                ? variant.id === 'xqc'
-                                  ? 'border-red-500/70 bg-red-500/15 text-red-100'
-                                  : variant.id === 'potato'
-                                    ? 'border-amber-400/70 bg-amber-400/15 text-amber-100'
-                                    : 'border-violet-400/70 bg-violet-500/15 text-violet-100'
-                                : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:border-white/25'
-                            }`}
+                  )}
+
+                  <div className="mt-3 grid flex-1 grid-cols-2 gap-2.5 overflow-y-auto">
+                    {blindspots.map((card) => {
+                      const picked = selectedIds.includes(card.id);
+                      return (
+                        <button
+                          key={card.id}
+                          type="button"
+                          data-active={picked ? 'true' : 'false'}
+                          onClick={() => {
+                            setSelectedIds((prev) =>
+                              prev.includes(card.id)
+                                ? prev.filter((x) => x !== card.id)
+                                : [...prev, card.id]
+                            );
+                            playDeluluSound('pop', true);
+                          }}
+                          className="dp-card flex flex-col justify-between rounded-2xl p-3.5 text-left transition"
+                        >
+                          <div>
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span
+                                className="font-bold"
+                                style={{ color: 'var(--dp-accent)' }}
+                              >
+                                {card.tag}
+                              </span>
+                              {picked && (
+                                <Check
+                                  className="h-3.5 w-3.5"
+                                  style={{ color: 'var(--dp-accent)' }}
+                                />
+                              )}
+                            </div>
+                            <div
+                              className="mt-1.5 text-xs font-bold leading-snug"
+                              style={{ color: 'var(--dp-text)' }}
+                            >
+                              {card.title}
+                            </div>
+                          </div>
+                          <div
+                            className="mt-2 text-[11px] leading-relaxed"
+                            style={{ color: 'var(--dp-muted)' }}
                           >
-                            <div className="flex items-center justify-between text-[11px] font-bold">
-                              <span>
-                                {variant.emoji} {variant.title.replace('版', '')}
-                              </span>
-                              <span className="text-[9px] opacity-60">
-                                ⌘{idx + 1}
-                              </span>
-                            </div>
-                            <div className="mt-0.5 text-[10px] text-zinc-400">
-                              {variant.badge}
-                            </div>
-                          </motion.button>
+                            {card.why}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={generating}
+                  onClick={() => void handleGenerate()}
+                  className="dp-btn-primary mt-4 inline-flex h-10 w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl text-xs font-bold transition active:scale-[0.98] disabled:opacity-50"
+                >
+                  {generating ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Wand2 className="h-4 w-4" />
+                  )}
+                  <span>
+                    {generating
+                      ? '正在合成超越人类上限的终极指令…'
+                      : `融合已选 ${selectedIds.length} 个盲区 → 生成终极指令 ⌘↵`}
+                  </span>
+                </button>
+              </motion.div>
+            )}
+
+            {/* STAGE 3: PURE EDITABLE FINAL PROMPT */}
+            {stage === 'result' && (
+              <motion.div
+                key="stage-result"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={SPRING}
+                className="flex flex-1 flex-col justify-between p-5"
+              >
+                <div className="flex flex-1 flex-col overflow-hidden">
+                  <div className="mb-2.5 flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setStage(blindspots.length > 0 ? 'blindspots' : 'input')
+                      }
+                      className="inline-flex items-center gap-1 whitespace-nowrap text-xs transition hover:opacity-80"
+                      style={{ color: 'var(--dp-muted)' }}
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      <span>{blindspots.length > 0 ? '重选盲区' : '改原话'}</span>
+                    </button>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span
+                        className="whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-medium"
+                        style={{
+                          background: 'var(--dp-surface)',
+                          border: '1px solid var(--dp-divider)',
+                          color: 'var(--dp-subtle)',
+                        }}
+                      >
+                        {resultEngine === 'personal'
+                          ? '个人 AI'
+                          : resultEngine === 'cloud'
+                            ? '云端满血'
+                            : '本地引擎'}
+                      </span>
+                      <div
+                        className="inline-flex shrink-0 items-center gap-0.5 rounded-full p-0.5 text-[11px]"
+                        style={{
+                          background: 'var(--dp-surface)',
+                          border: '1px solid var(--dp-divider)',
+                        }}
+                      >
+                        {INTENSITY_OPTIONS.map((opt) => {
+                          const active = level === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              disabled={generating}
+                              onClick={() => {
+                                setLevel(opt.id);
+                                void handleGenerate(opt.id);
+                              }}
+                              className={`whitespace-nowrap rounded-full px-2.5 py-0.5 font-medium transition ${
+                                active && opt.id === 'xqc'
+                                  ? 'bg-red-500 text-white'
+                                  : active
+                                    ? 'dp-btn-primary font-semibold'
+                                    : ''
+                              }`}
+                              style={
+                                !active ? { color: 'var(--dp-muted)' } : undefined
+                              }
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  <textarea
+                    value={finalPrompt}
+                    onChange={(e) => setFinalPrompt(e.target.value)}
+                    className="dp-input-box w-full flex-1 resize-none break-words rounded-2xl p-4 text-xs leading-relaxed outline-none"
+                  />
+                </div>
+
+                <div className="mt-4 flex shrink-0 items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyOnly()}
+                    className="dp-btn-secondary inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-xl px-4 text-xs font-medium transition active:scale-[0.98]"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>仅复制</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handlePasteBack()}
+                    className="dp-btn-primary inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-xl px-5 text-xs font-bold transition active:scale-[0.98]"
+                  >
+                    <ClipboardPaste className="h-3.5 w-3.5" />
+                    <span>写入原输入框 ⌘↵</span>
+                  </button>
+                </div>
+              </motion.div>
+            )}
+
+            {/* STAGE 4: RECENT HISTORY (UP TO 8 ITEMS) */}
+            {stage === 'history' && (
+              <motion.div
+                key="stage-history"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={SPRING}
+                className="flex flex-1 flex-col overflow-hidden p-5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setStage('input')}
+                    className="inline-flex items-center gap-1 whitespace-nowrap text-xs transition hover:opacity-80"
+                    style={{ color: 'var(--dp-muted)' }}
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    <span>返回输入</span>
+                  </button>
+                  <div className="flex items-center gap-3">
+                    <span
+                      className="whitespace-nowrap text-xs font-medium"
+                      style={{ color: 'var(--dp-text)' }}
+                    >
+                      {theme.recentStripLabel}（{history.length}/{MAX_HISTORY}）
+                    </span>
+                    {history.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleClearHistory}
+                        className="inline-flex items-center gap-1 whitespace-nowrap text-[11px] transition hover:text-red-400"
+                        style={{ color: 'var(--dp-subtle)' }}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>清空</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {history.length === 0 ? (
+                  <div
+                    className="flex flex-1 flex-col items-center justify-center text-center text-xs"
+                    style={{ color: 'var(--dp-subtle)' }}
+                  >
+                    <Clock className="mb-2 h-5 w-5 opacity-60" />
+                    <p>还没有许愿历史</p>
+                    <p className="mt-1 text-[11px] opacity-75">
+                      完成一次一键许愿或引导许愿后会自动保存在这里
+                    </p>
+                  </div>
+                ) : (
+                  <div className="mt-4 flex-1 space-y-2 overflow-y-auto pr-1">
+                    {history.map((item) => {
+                      const copied = copiedHistoryId === item.id;
+                      const levelLabel =
+                        item.level === 'xqc'
+                          ? '狂暴'
+                          : item.level === 'mild'
+                            ? '克制'
+                            : '100×';
+                      return (
+                        <div
+                          key={item.id}
+                          onClick={() => handleOpenHistoryItem(item)}
+                          className="dp-card group cursor-pointer rounded-2xl p-3.5 transition"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span
+                              className="truncate font-medium"
+                              style={{ color: 'var(--dp-text)' }}
+                            >
+                              {item.input}
+                            </span>
+                            <span
+                              className="shrink-0 whitespace-nowrap text-[10px]"
+                              style={{ color: 'var(--dp-subtle)' }}
+                            >
+                              {levelLabel} · {formatRelativeTime(item.createdAt)}
+                            </span>
+                          </div>
+                          <p
+                            className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed"
+                            style={{ color: 'var(--dp-muted)' }}
+                          >
+                            {item.output}
+                          </p>
+                          <div className="mt-2 flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={(e) => toggleStarHistory(e, item.id)}
+                              title={item.starred ? '取消星标置顶' : '星标置顶（永不被覆盖）'}
+                              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1 text-[11px] transition ${
+                                item.starred
+                                  ? 'opacity-100'
+                                  : 'opacity-40 hover:opacity-100'
+                              }`}
+                              style={{
+                                color: item.starred
+                                  ? 'var(--dp-accent)'
+                                  : 'var(--dp-subtle)',
+                              }}
+                            >
+                              <Star
+                                className={`h-3 w-3 ${item.starred ? 'fill-current' : ''}`}
+                              />
+                              <span>{item.starred ? '已置顶' : '置顶'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) =>
+                                void handleCopyHistoryItem(e, item)
+                              }
+                              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] transition ${
+                                copied
+                                  ? 'opacity-100'
+                                  : 'opacity-0 group-hover:opacity-100'
+                              }`}
+                              style={{
+                                background: 'var(--dp-surface-hover)',
+                                color: copied
+                                  ? 'var(--dp-status-ok)'
+                                  : 'var(--dp-text)',
+                              }}
+                            >
+                              {copied ? (
+                                <Check className="h-3 w-3" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                              <span>{copied ? '已复制' : '复制终稿'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </motion.div>
+            )}
+
+            {/* STAGE 5: THEME & API SETTINGS */}
+            {stage === 'settings' && (
+              <motion.div
+                key="stage-settings"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={SPRING}
+                className="flex flex-1 flex-col justify-between overflow-y-auto p-5 text-xs"
+              >
+                <div className="space-y-3.5">
+                  <div className="flex items-center justify-between">
+                    <span
+                      className="text-sm font-bold"
+                      style={{ color: 'var(--dp-text)' }}
+                    >
+                      外观皮肤与 API 设置
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setStage('input')}
+                      className="whitespace-nowrap text-xs transition hover:opacity-80"
+                      style={{ color: 'var(--dp-muted)' }}
+                    >
+                      返回
+                    </button>
+                  </div>
+
+                  {/* 4-Theme Visual Picker */}
+                  <div>
+                    <div
+                      className="mb-1.5 text-[11px]"
+                      style={{ color: 'var(--dp-subtle)' }}
+                    >
+                      窗口皮肤（也可点顶栏调色盘一键循环）
+                    </div>
+                    <div className="grid grid-cols-4 gap-2">
+                      {THEME_ORDER.map((id) => {
+                        const cfg = DESKTOP_THEMES[id];
+                        const active = themeId === id;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            data-active={active ? 'true' : 'false'}
+                            onClick={() => switchTheme(id)}
+                            className="dp-card whitespace-nowrap rounded-xl py-2 text-[11px] font-medium transition"
+                          >
+                            {cfg.shortLabel}
+                          </button>
                         );
                       })}
                     </div>
                   </div>
-                </>
-              )}
-            </div>
 
-            {/* Collapsible Presets Drawer */}
-            <div className="border-t border-white/10">
-              <button
-                type="button"
-                onClick={() => setShowPresets((v) => !v)}
-                className="flex w-full items-center justify-between px-4 py-2 text-[11px] text-zinc-400 hover:bg-white/[0.03] hover:text-zinc-200"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <SlidersHorizontal className="h-3.5 w-3.5" />
-                  <span>更多预设与微调（土豆姐胶囊 / 作弊码 / 黑话）</span>
-                </span>
-                {showPresets ? (
-                  <ChevronUp className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                )}
-              </button>
-
-              <AnimatePresence>
-                {showPresets && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={SPRING}
-                    className="overflow-hidden"
-                  >
-                    <div className="space-y-2 px-4 pb-3 pt-1">
-                      <div className="flex flex-wrap gap-1.5">
-                        {SCENARIO_CAPSULES.map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => {
-                              setCapsule((prev) =>
-                                prev === item.id ? null : item.id
-                              );
-                              setCustomFinalPrompt(null);
-                              setAiSourceLabel('local');
-                            }}
-                            className={`rounded-full border px-2 py-0.5 text-[10px] transition ${
-                              capsule === item.id
-                                ? 'border-amber-400/60 bg-amber-400/15 text-amber-200'
-                                : 'border-white/10 text-zinc-300'
-                            }`}
-                          >
-                            {item.emoji} {item.label}
-                          </button>
-                        ))}
+                  {/* Auto-Launch at Login Toggle */}
+                  <div className="dp-card flex items-center justify-between rounded-xl px-3 py-2.5">
+                    <div>
+                      <div
+                        className="text-xs font-medium"
+                        style={{ color: 'var(--dp-text)' }}
+                      >
+                        开机自动启动
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {CHEAT_CODES.map((cheat) => {
-                          const active = cheatCodes.includes(cheat.id);
-                          return (
-                            <button
-                              key={cheat.id}
-                              type="button"
-                              onClick={() => {
-                                setCheatCodes((prev) =>
-                                  prev.includes(cheat.id)
-                                    ? prev.filter((c) => c !== cheat.id)
-                                    : [...prev, cheat.id]
-                                );
-                                setCustomFinalPrompt(null);
-                                setAiSourceLabel('local');
-                              }}
-                              className={`rounded border px-2 py-0.5 text-[10px] transition ${
-                                active
-                                  ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-200'
-                                  : 'border-white/10 text-zinc-400'
-                              }`}
-                            >
-                              {cheat.emoji} {cheat.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {jargonCards.map((card) => {
-                          const picked = selectedJargon.includes(card.term);
-                          return (
-                            <button
-                              key={card.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedJargon((prev) =>
-                                  prev.includes(card.term)
-                                    ? prev.filter((t) => t !== card.term)
-                                    : [...prev, card.term]
-                                );
-                                setCustomFinalPrompt(null);
-                                setAiSourceLabel('local');
-                              }}
-                              className={`rounded border px-2 py-0.5 text-[10px] transition ${
-                                picked
-                                  ? 'border-violet-400 bg-violet-500/20 text-violet-100'
-                                  : 'border-white/10 text-zinc-400'
-                              }`}
-                            >
-                              {picked ? '✓ ' : '+ '}
-                              {card.term}
-                            </button>
-                          );
-                        })}
+                      <div
+                        className="text-[10px]"
+                        style={{ color: 'var(--dp-subtle)' }}
+                      >
+                        重启电脑后常驻菜单栏，随时按 ⌥⇧Space 唤起
                       </div>
                     </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const next = !autoLaunch;
+                        const applied =
+                          await window.deluluDesktop?.setAutoLaunch(next);
+                        setAutoLaunch(Boolean(applied ?? next));
+                        flashToast(
+                          next ? '已开启开机自动启动' : '已关闭开机自动启动'
+                        );
+                      }}
+                      className="relative h-5 w-9 shrink-0 rounded-full transition"
+                      style={{
+                        background: autoLaunch
+                          ? 'var(--dp-accent)'
+                          : 'var(--dp-divider)',
+                      }}
+                    >
+                      <span
+                        className={`block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                          autoLaunch ? 'translate-x-4' : 'translate-x-0.5'
+                        }`}
+                      />
+                    </button>
+                  </div>
 
-            {/* Bottom Safe Action Bar */}
-            <div className="flex items-center justify-between gap-2 border-t border-white/10 bg-white/[0.02] px-4 py-3">
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={!finalPromptText}
-                  onClick={() => void handleCopyOnly()}
-                  className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs text-zinc-200 transition hover:bg-white/10 disabled:opacity-40"
-                >
-                  <Copy className="h-3.5 w-3.5" />
-                  <span>仅复制</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={!finalPromptText}
-                  onClick={() => {
-                    if (hasActiveKey) {
-                      void runAiRewrite();
-                    } else {
-                      setBoost((b) => b + 1);
-                      setCustomFinalPrompt(null);
-                      playDeluluSound(isXqc ? 'xqc' : 'inject', true);
+                  <div
+                    className="pt-1 text-[11px]"
+                    style={{ color: 'var(--dp-subtle)' }}
+                  >
+                    个人 API Key（可选 · 不填自动用免费云端额度）
+                  </div>
+
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {(
+                      Object.entries(PROVIDER_PRESETS) as Array<
+                        [
+                          DesktopLlmSettings['provider'],
+                          { label: string; baseUrl: string; model: string },
+                        ]
+                      >
+                    ).map(([id, preset]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        data-active={llmCfg.provider === id ? 'true' : 'false'}
+                        onClick={() =>
+                          setLlmCfg((c) => ({
+                            ...c,
+                            provider: id,
+                            baseUrl: preset.baseUrl || c.baseUrl,
+                            model: preset.model || c.model,
+                          }))
+                        }
+                        className="dp-card whitespace-nowrap rounded-lg py-1.5 text-[11px] font-medium transition"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type={showKeyText ? 'text' : 'password'}
+                      value={llmCfg.apiKey}
+                      onChange={(e) =>
+                        setLlmCfg((c) => ({ ...c, apiKey: e.target.value }))
+                      }
+                      placeholder="粘贴 API Key (sk-...)"
+                      className="dp-input-box w-full rounded-xl px-3 py-2.5 font-mono text-xs outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowKeyText((v) => !v)}
+                      aria-label={showKeyText ? '隐藏密钥' : '显示密钥'}
+                      className="dp-btn-secondary rounded-xl p-2.5 transition"
+                    >
+                      {showKeyText ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+
+                  <input
+                    type="text"
+                    value={llmCfg.baseUrl}
+                    onChange={(e) =>
+                      setLlmCfg((c) => ({ ...c, baseUrl: e.target.value }))
                     }
-                  }}
-                  className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs text-zinc-200 transition hover:bg-white/10 disabled:opacity-40"
-                >
-                  <Dices className="h-3.5 w-3.5" />
-                  <span>再狠一点</span>
-                </button>
-              </div>
+                    placeholder="Base URL"
+                    className="dp-input-box w-full rounded-xl px-3 py-2 font-mono text-xs outline-none"
+                  />
 
-              <button
-                type="button"
-                disabled={!finalPromptText}
-                onClick={() => void handlePasteBack()}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-zinc-950 transition disabled:opacity-40 ${
-                  isXqc
-                    ? 'bg-red-400 hover:bg-red-300'
-                    : 'bg-amber-400 hover:bg-amber-300'
-                }`}
-              >
-                <ClipboardPaste className="h-3.5 w-3.5" />
-                <span>写入原输入框 ⌘↵</span>
-              </button>
-            </div>
-          </>
-        )}
+                  <input
+                    type="text"
+                    value={llmCfg.model}
+                    onChange={(e) =>
+                      setLlmCfg((c) => ({ ...c, model: e.target.value }))
+                    }
+                    placeholder="模型名称"
+                    className="dp-input-box w-full rounded-xl px-3 py-2 font-mono text-xs outline-none"
+                  />
 
-        {toast && (
-          <div className="bg-emerald-500/20 py-1.5 text-center text-[11px] font-medium text-emerald-200">
-            {toast}
-          </div>
-        )}
+                  {testStatus && (
+                    <div className="dp-card rounded-xl px-3 py-2 text-[11px]">
+                      {testStatus}
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-4 space-y-2.5">
+                  <button
+                    type="button"
+                    disabled={testing}
+                    onClick={() => void handleSaveAndTest()}
+                    className="dp-btn-primary inline-flex h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl text-xs font-bold transition active:scale-[0.98] disabled:opacity-60"
+                  >
+                    {testing && (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    )}
+                    <span>{testing ? '测试中…' : '保存并测试连接'}</span>
+                  </button>
+                  <div
+                    className="text-center text-[10px]"
+                    style={{ color: 'var(--dp-subtle)' }}
+                  >
+                    DeluluPrompt Desktop v1.1.0 · 快捷键 ⌥⇧Space
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {/* Floating Pill Toast — never slices corners or bottom frame */}
+        <AnimatePresence>
+          {toast && (
+            <motion.div
+              initial={{ opacity: 0, y: 6, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 4, scale: 0.96 }}
+              transition={{ duration: 0.16 }}
+              className="pointer-events-none absolute bottom-[68px] left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[11px] font-medium shadow-lg backdrop-blur-md"
+              style={{
+                background: 'var(--dp-toast-bg)',
+                border: '1px solid var(--dp-toast-border)',
+                color: 'var(--dp-toast-fg)',
+              }}
+            >
+              {toast}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );
