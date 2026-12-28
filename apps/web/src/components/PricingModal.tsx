@@ -14,6 +14,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
   onClose,
 }) => {
   const [cycle, setCycle] = useState<'monthly' | 'annual'>('monthly');
+  const [region, setRegion] = useState<'cn' | 'global'>('cn');
   const [email, setEmail] = useState('');
   const [loadingPlan, setLoadingPlan] = useState<string | null>(null);
   const [recoverEmail, setRecoverEmail] = useState('');
@@ -29,6 +30,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
         body: JSON.stringify({
           plan,
           cycle: plan === 'geek' ? 'lifetime' : cycle,
+          region,
           email: email.trim() || undefined,
         }),
       });
@@ -96,16 +98,41 @@ export const PricingModal: React.FC<PricingModalProps> = ({
               </button>
             </div>
 
-            {/* Optional email for receipt & recovery */}
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+            {/* Optional email + Payment Channel + Billing Cycle */}
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-2.5">
               <input
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="输入接收收据与找回 Key 的邮箱（可选）"
-                className="w-full max-w-xs rounded-xl border border-white/15 bg-black/40 px-3.5 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-400/60 focus:outline-none"
+                className="w-full max-w-[240px] rounded-xl border border-white/15 bg-black/40 px-3.5 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-400/60 focus:outline-none"
               />
-              <div className="inline-flex rounded-full border border-white/10 bg-white/[0.03] p-1 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-full border border-white/10 bg-white/[0.03] p-1 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setRegion('cn')}
+                    className={`rounded-full border px-2.5 py-1 transition ${
+                      region === 'cn'
+                        ? 'border-white/20 bg-white/10 font-medium text-zinc-50'
+                        : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    微信/支付宝
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRegion('global')}
+                    className={`rounded-full border px-2.5 py-1 transition ${
+                      region === 'global'
+                        ? 'border-white/20 bg-white/10 font-medium text-zinc-50'
+                        : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    Card / Apple Pay
+                  </button>
+                </div>
+                <div className="inline-flex rounded-full border border-white/10 bg-white/[0.03] p-1 text-xs">
                 <button
                   type="button"
                   onClick={() => setCycle('monthly')}
@@ -128,6 +155,7 @@ export const PricingModal: React.FC<PricingModalProps> = ({
                 >
                   年付（省 30%）
                 </button>
+                </div>
               </div>
             </div>
 

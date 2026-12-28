@@ -1,15 +1,42 @@
 {
   "name": "@deluluprompt/desktop",
-  "version": "1.1.0",
+  "version": "2.3.3",
   "private": true,
-  "description": "DeluluPrompt 妄想提示 — 跨软件全局悬浮窗桌面端（⌥K / Alt+K 一键优化任意 AI 客户端输入）",
+  "description": "DeluluPrompt — Top Scroll Island AI Prompt Booster (⌥⇧Space across any app)",
+  "author": "Genzo <https://x.com/robinham>",
   "main": "./dist-electron/main.cjs",
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "vite build && tsc -p tsconfig.electron.json && node -e \"const fs=require('fs');fs.mkdirSync('dist-electron',{recursive:true});fs.renameSync('dist-electron/main.js','dist-electron/main.cjs');fs.renameSync('dist-electron/preload.js','dist-electron/preload.cjs')\"",
+    "package:mac": "pnpm build && electron-builder --mac dmg zip",
     "start": "electron .",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.electron.json",
-    "clean": "rm -rf dist dist-electron"
+    "clean": "rm -rf dist dist-electron release"
+  },
+  "build": {
+    "appId": "com.genzo.deluluprompt",
+    "productName": "DeluluPrompt",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "assets/icon-512.png",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "identity": null
+    },
+    "dmg": {
+      "title": "DeluluPrompt ${version}"
+    }
   },
   "dependencies": {
     "@deluluprompt/core": "workspace:*",
@@ -25,6 +52,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.21",
     "electron": "^35.1.5",
+    "electron-builder": "^26.18.0",
     "postcss": "^8.5.3",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.8.3",

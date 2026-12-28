@@ -16,16 +16,19 @@ export function getLicenseSecret(): string {
 
 export function getWebhookSecret(): string {
   return (
-    process.env.LEMON_SQUEEZY_WEBHOOK_SECRET ||
+    process.env.CREEM_WEBHOOK_SECRET ||
     process.env.PADDLE_WEBHOOK_SECRET ||
+    process.env.LEMON_SQUEEZY_WEBHOOK_SECRET ||
     'delulu-sandbox-webhook-secret-replace-in-prod'
   );
 }
 
 export function isSandboxBillingMode(): boolean {
   return !(
-    process.env.LEMON_SQUEEZY_PRO_MONTHLY_URL ||
-    process.env.PADDLE_PRO_MONTHLY_URL
+    process.env.CREEM_PRO_MONTHLY_URL ||
+    process.env.DELULU_CN_PRO_MONTHLY_URL ||
+    process.env.PADDLE_PRO_MONTHLY_URL ||
+    process.env.LEMON_SQUEEZY_PRO_MONTHLY_URL
   );
 }
 

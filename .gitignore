@@ -26,3 +26,5 @@ __pycache__/
 .turbo/
 .output/
 .wxt/
+apps/desktop/release/
+*.tsbuildinfo

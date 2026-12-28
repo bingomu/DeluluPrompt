@@ -6,6 +6,7 @@ export async function POST(request: Request) {
   let body: {
     plan?: 'pro' | 'geek';
     cycle?: BillingCycle;
+    region?: 'cn' | 'global';
     email?: string;
     installId?: string;
   } = {};
@@ -33,24 +34,49 @@ export async function POST(request: Request) {
     meta: { cycle },
   });
 
-  // Production MoR Checkout URLs (Lemon Squeezy / Paddle)
+  const region: 'cn' | 'global' = body.region === 'cn' ? 'cn' : 'global';
+
+  // Production Checkout URLs (Domestic: 面包多/爱发电 | Global: Creem / Paddle)
   if (!isSandboxBillingMode()) {
-    const urlMap: Record<string, string | undefined> = {
-      'pro:monthly':
-        process.env.LEMON_SQUEEZY_PRO_MONTHLY_URL ||
-        process.env.PADDLE_PRO_MONTHLY_URL,
+    const cnMap: Record<string, string | undefined> = {
+      'pro:monthly': process.env.DELULU_CN_PRO_MONTHLY_URL,
       'pro:annual':
-        process.env.LEMON_SQUEEZY_PRO_ANNUAL_URL ||
-        process.env.PADDLE_PRO_ANNUAL_URL,
+        process.env.DELULU_CN_PRO_ANNUAL_URL ||
+        process.env.DELULU_CN_PRO_MONTHLY_URL,
       'geek:lifetime':
-        process.env.LEMON_SQUEEZY_GEEK_URL || process.env.PADDLE_GEEK_URL,
+        process.env.DELULU_CN_GEEK_URL || process.env.DELULU_CN_PRO_MONTHLY_URL,
     };
-    const checkoutUrl = urlMap[`${plan}:${cycle}`];
+    const globalMap: Record<string, string | undefined> = {
+      'pro:monthly':
+        process.env.CREEM_PRO_MONTHLY_URL ||
+        process.env.PADDLE_PRO_MONTHLY_URL ||
+        process.env.LEMON_SQUEEZY_PRO_MONTHLY_URL,
+      'pro:annual':
+        process.env.CREEM_PRO_ANNUAL_URL ||
+        process.env.PADDLE_PRO_ANNUAL_URL ||
+        process.env.LEMON_SQUEEZY_PRO_ANNUAL_URL,
+      'geek:lifetime':
+        process.env.CREEM_GEEK_URL ||
+        process.env.PADDLE_GEEK_URL ||
+        process.env.LEMON_SQUEEZY_GEEK_URL,
+    };
+
+    const checkoutUrl =
+      region === 'cn'
+        ? cnMap[`${plan}:${cycle}`] || globalMap[`${plan}:${cycle}`]
+        : globalMap[`${plan}:${cycle}`] || cnMap[`${plan}:${cycle}`];
+
     if (checkoutUrl) {
+      const isDomestic =
+        region === 'cn' && Boolean(cnMap[`${plan}:${cycle}`]);
       const sep = checkoutUrl.includes('?') ? '&' : '?';
-      const prefill = email ? `${sep}checkout[email]=${encodeURIComponent(email)}` : '';
+      const prefill =
+        !isDomestic && email
+          ? `${sep}email=${encodeURIComponent(email)}`
+          : '';
       return NextResponse.json({
         mode: 'production',
+        region: isDomestic ? 'cn' : 'global',
         checkoutUrl: `${checkoutUrl}${prefill}`,
         plan,
         cycle,

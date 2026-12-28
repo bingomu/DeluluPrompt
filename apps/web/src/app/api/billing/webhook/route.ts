@@ -5,6 +5,7 @@ import { getBillingEngine, getWebhookSecret } from '@/lib/billingRuntime';
 export async function POST(request: Request) {
   const rawBody = await request.text();
   const signature =
+    request.headers.get('creem-signature') ||
     request.headers.get('x-signature') ||
     request.headers.get('x-delulu-signature') ||
     '';
@@ -19,12 +20,21 @@ export async function POST(request: Request) {
   }
 
   let payload: {
+    id?: string;
     eventId?: string;
+    eventType?: string;
     orderId?: string;
     email?: string;
     tier?: 'pro' | 'geek';
     cycle?: BillingCycle;
-    // Lemon Squeezy standard payload compatibility
+    // Creem standard webhook payload compatibility
+    object?: {
+      id?: string;
+      customer?: { email?: string };
+      order?: { id?: string };
+      metadata?: { tier?: 'pro' | 'geek'; cycle?: BillingCycle };
+    };
+    // Legacy Lemon Squeezy / generic payload compatibility
     meta?: { event_name?: string; custom_data?: { tier?: 'pro' | 'geek'; cycle?: BillingCycle } };
     data?: { id?: string; attributes?: { user_email?: string; order_number?: number } };
   };
@@ -37,16 +47,27 @@ export async function POST(request: Request) {
 
   const orderId =
     payload.orderId ||
+    payload.object?.order?.id ||
+    payload.object?.id ||
     payload.data?.id ||
     String(payload.data?.attributes?.order_number ?? '');
   const eventId =
-    payload.eventId || `${payload.meta?.event_name || 'order_created'}:${orderId}`;
+    payload.eventId ||
+    payload.id ||
+    `${payload.eventType || payload.meta?.event_name || 'order_created'}:${orderId}`;
   const email =
-    payload.email || payload.data?.attributes?.user_email || '';
+    payload.email ||
+    payload.object?.customer?.email ||
+    payload.data?.attributes?.user_email ||
+    '';
   const tier: 'pro' | 'geek' =
-    payload.tier || payload.meta?.custom_data?.tier || 'pro';
+    payload.tier ||
+    payload.object?.metadata?.tier ||
+    payload.meta?.custom_data?.tier ||
+    'pro';
   const cycle: BillingCycle =
     payload.cycle ||
+    payload.object?.metadata?.cycle ||
     payload.meta?.custom_data?.cycle ||
     (tier === 'geek' ? 'lifetime' : 'monthly');
 

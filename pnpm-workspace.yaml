@@ -11,5 +11,6 @@ onlyBuiltDependencies:
 
 allowBuilds:
   electron: set this to true or false
+  electron-winstaller: set this to true or false
   esbuild: set this to true or false
   spawn-sync: set this to true or false

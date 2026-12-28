@@ -36,8 +36,8 @@ body,
 
 [data-theme='obsidian'] {
   --dp-bg: #09090b;
-  --dp-surface: rgba(255, 255, 255, 0.035);
-  --dp-surface-hover: rgba(255, 255, 255, 0.07);
+  --dp-surface: rgba(255, 255, 255, 0.04);
+  --dp-surface-hover: rgba(255, 255, 255, 0.1);
   --dp-surface-active: rgba(251, 191, 36, 0.1);
   --dp-border: rgba(255, 255, 255, 0.13);
   --dp-border-strong: rgba(251, 191, 36, 0.55);
@@ -48,6 +48,9 @@ body,
   --dp-accent: #fbbf24;
   --dp-accent-hover: #fcd34d;
   --dp-accent-fg: #09090b;
+  --dp-wish-bg: #5b5ce6;
+  --dp-wish-hover: #6c6df0;
+  --dp-wish-fg: #ffffff;
   --dp-secondary-bg: rgba(139, 92, 246, 0.14);
   --dp-secondary-hover: rgba(139, 92, 246, 0.24);
   --dp-secondary-border: rgba(167, 139, 250, 0.38);
@@ -63,13 +66,15 @@ body,
   --dp-toast-border: rgba(255, 255, 255, 0.14);
   --dp-toast-fg: #f4f4f5;
   --dp-ornament: rgba(255, 255, 255, 0);
+  --dp-handle: rgba(255, 255, 255, 0.2);
+  --dp-handle-hover: rgba(255, 255, 255, 0.5);
   --dp-shadow: 0 28px 80px rgba(0, 0, 0, 0.82);
 }
 
 [data-theme='arcane'] {
   --dp-bg: #131c3a;
   --dp-surface: rgba(12, 18, 42, 0.72);
-  --dp-surface-hover: rgba(34, 48, 96, 0.85);
+  --dp-surface-hover: rgba(44, 62, 122, 0.92);
   --dp-surface-active: rgba(232, 198, 120, 0.16);
   --dp-border: rgba(232, 198, 120, 0.42);
   --dp-border-strong: rgba(242, 214, 146, 0.78);
@@ -80,6 +85,9 @@ body,
   --dp-accent: #e8c678;
   --dp-accent-hover: #f3d792;
   --dp-accent-fg: #101730;
+  --dp-wish-bg: #4b5cc4;
+  --dp-wish-hover: #5a6bd6;
+  --dp-wish-fg: #f5f7ff;
   --dp-secondary-bg: rgba(45, 62, 124, 0.55);
   --dp-secondary-hover: rgba(58, 79, 152, 0.72);
   --dp-secondary-border: rgba(154, 178, 242, 0.36);
@@ -95,13 +103,15 @@ body,
   --dp-toast-border: rgba(232, 198, 120, 0.38);
   --dp-toast-fg: #f7e8c2;
   --dp-ornament: rgba(232, 198, 120, 0.58);
+  --dp-handle: rgba(232, 198, 120, 0.36);
+  --dp-handle-hover: rgba(243, 215, 146, 0.82);
   --dp-shadow: 0 28px 90px rgba(7, 12, 34, 0.85), 0 0 42px rgba(78, 114, 218, 0.2);
 }
 
 [data-theme='talisman'] {
   --dp-bg: #f3e2b8;
-  --dp-surface: rgba(251, 242, 217, 0.86);
-  --dp-surface-hover: rgba(238, 217, 168, 0.88);
+  --dp-surface: rgba(251, 242, 217, 0.78);
+  --dp-surface-hover: #fffcf2;
   --dp-surface-active: rgba(199, 51, 34, 0.12);
   --dp-border: rgba(199, 51, 34, 0.44);
   --dp-border-strong: rgba(199, 51, 34, 0.78);
@@ -112,6 +122,9 @@ body,
   --dp-accent: #c73322;
   --dp-accent-hover: #d83f2d;
   --dp-accent-fg: #fff8ec;
+  --dp-wish-bg: #2b2119;
+  --dp-wish-hover: #3b2d22;
+  --dp-wish-fg: #f6e7c2;
   --dp-secondary-bg: rgba(226, 200, 146, 0.55);
   --dp-secondary-hover: rgba(217, 187, 126, 0.75);
   --dp-secondary-border: rgba(154, 108, 52, 0.42);
@@ -127,15 +140,17 @@ body,
   --dp-toast-border: rgba(199, 51, 34, 0.42);
   --dp-toast-fg: #8c2014;
   --dp-ornament: rgba(199, 51, 34, 0.58);
+  --dp-handle: rgba(199, 51, 34, 0.42);
+  --dp-handle-hover: rgba(199, 51, 34, 0.82);
   --dp-shadow: 0 24px 72px rgba(72, 46, 16, 0.28);
 }
 
 [data-theme='wishwall'] {
   --dp-bg: #faf5eb;
-  --dp-surface: #fffdf9;
-  --dp-surface-hover: #f1e9da;
-  --dp-surface-active: #fff3e4;
-  --dp-border: #dfd3bf;
+  --dp-surface: rgba(255, 253, 249, 0.88);
+  --dp-surface-hover: #fdf0dc;
+  --dp-surface-active: #fbe7cb;
+  --dp-border: rgba(212, 101, 35, 0.32);
   --dp-border-strong: rgba(212, 101, 35, 0.62);
   --dp-divider: #e9dfce;
   --dp-text: #241e17;
@@ -144,6 +159,9 @@ body,
   --dp-accent: #d46523;
   --dp-accent-hover: #c05719;
   --dp-accent-fg: #ffffff;
+  --dp-wish-bg: #2f6b52;
+  --dp-wish-hover: #265944;
+  --dp-wish-fg: #ffffff;
   --dp-secondary-bg: #f3ebdc;
   --dp-secondary-hover: #e9dec9;
   --dp-secondary-border: #d8c9b0;
@@ -159,6 +177,8 @@ body,
   --dp-toast-border: #d8c9b0;
   --dp-toast-fg: #241e17;
   --dp-ornament: rgba(188, 167, 134, 0.55);
+  --dp-handle: rgba(154, 132, 106, 0.36);
+  --dp-handle-hover: rgba(212, 101, 35, 0.78);
   --dp-shadow: 0 24px 70px rgba(68, 52, 32, 0.22);
 }
 
@@ -228,6 +248,14 @@ body,
   background: var(--dp-secondary-hover);
 }
 
+.dp-btn-wish {
+  background: var(--dp-wish-bg);
+  color: var(--dp-wish-fg);
+}
+.dp-btn-wish:hover:not(:disabled) {
+  background: var(--dp-wish-hover);
+}
+
 .dp-btn-primary {
   background: var(--dp-accent);
   color: var(--dp-accent-fg);
@@ -248,6 +276,66 @@ body,
 .dp-card[data-active='true'] {
   background: var(--dp-surface-active);
   border-color: var(--dp-border-strong);
+}
+
+.dp-history-title {
+  color: var(--dp-muted);
+  transition: color 150ms ease;
+}
+.group:hover .dp-history-title {
+  color: var(--dp-text);
+}
+
+.dp-history-time {
+  color: var(--dp-subtle);
+  transition: color 150ms ease;
+}
+.group:hover .dp-history-time {
+  color: var(--dp-muted);
+}
+
+.dp-copy-chip {
+  background: var(--dp-bg);
+  border: 1px solid var(--dp-border);
+  color: var(--dp-text);
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+}
+.dp-copy-chip:hover {
+  background: var(--dp-accent);
+  border-color: var(--dp-accent);
+  color: var(--dp-accent-fg);
+}
+
+@keyframes dpShimmerSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.dp-shimmer-bar {
+  position: relative;
+  overflow: hidden;
+  background: var(--dp-divider);
+}
+.dp-shimmer-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 38%;
+  background: linear-gradient(90deg, transparent, var(--dp-accent), transparent);
+  animation: dpShimmerSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Minimal theme-native bottom roll-up handle (zero harsh stripe) */
+.dp-scroll-handle-bar {
+  background: var(--dp-handle);
+  transition: width 180ms ease, background-color 180ms ease;
+}
+.group:hover .dp-scroll-handle-bar {
+  background: var(--dp-handle-hover);
 }
 
 @media (prefers-contrast: more) {

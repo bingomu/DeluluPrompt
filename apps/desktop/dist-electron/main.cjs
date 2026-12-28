@@ -13,6 +13,11 @@ const DEFAULT_LLM_SETTINGS = {
     baseUrl: 'https://api.deepseek.com/v1',
     apiKey: '',
     model: 'deepseek-chat',
+    anchorRatio: 0.5,
+    showTopIsland: true,
+    userProfile: '',
+    licenseKey: '',
+    licenseTier: 'free',
 };
 const CLOUD_BASE_URL = (process.env.DELULU_CLOUD_URL || 'http://localhost:4817').replace(/\/+$/, '');
 function getOrCreateInstallId() {
@@ -72,27 +77,109 @@ function saveDesktopSettings(patch) {
 let mainWindow = null;
 let tray = null;
 let lastFrontmostApp = null;
-let isPinned = true; // Default pinned so clicking outside NEVER hides or loses input
+let lastFrontmostWindowTitle = null;
+let isPinned = false; // In v2 Top Scroll Island, clicking outside gracefully rolls the scroll back up into the top island unless pinned
+let currentPhase = 'dormant';
 let lastClipboardSnapshot = '';
+let anchorRatio = 0.5; // Horizontal top-rail anchor ratio (0.10 .. 0.90), persisted in settings
+let showTopIsland = true; // Whether to show the dormant top-edge notch capsule when collapsed
+const PHASE_SIZES = {
+    dormant: { width: 176, height: 26 },
+    peek: { width: 348, height: 58 },
+    unfurled: { width: 580, height: 576 },
+};
+const APP_VERSION = '2.3.3';
+function parseSemver(v) {
+    const clean = v.trim().replace(/^v/i, '');
+    const [core, pre = ''] = clean.split('-');
+    const [maj = 0, min = 0, pat = 0] = core.split('.').map((n) => Number(n) || 0);
+    return [maj, min, pat, pre];
+}
+function isNewerVersion(latest, current) {
+    const [lMaj, lMin, lPat, lPre] = parseSemver(latest);
+    const [cMaj, cMin, cPat, cPre] = parseSemver(current);
+    if (lMaj !== cMaj)
+        return lMaj > cMaj;
+    if (lMin !== cMin)
+        return lMin > cMin;
+    if (lPat !== cPat)
+        return lPat > cPat;
+    // Release > pre-release (e.g. 2.2.0 > 2.2.0-alpha.2)
+    if (!lPre && cPre)
+        return true;
+    if (lPre && !cPre)
+        return false;
+    return lPre > cPre;
+}
+async function checkForDesktopUpdates() {
+    try {
+        const res = await fetchWithTimeout(`${CLOUD_BASE_URL}/api/desktop/update`, { method: 'GET', headers: { Accept: 'application/json' } }, 8000);
+        if (!res.ok) {
+            return {
+                hasUpdate: false,
+                currentVersion: APP_VERSION,
+                latestVersion: APP_VERSION,
+                notes: '',
+                downloadUrl: '',
+                error: `HTTP ${res.status}`,
+            };
+        }
+        const data = (await res.json());
+        const latest = (data.version || APP_VERSION).trim();
+        const hasUpdate = isNewerVersion(latest, APP_VERSION);
+        const result = {
+            hasUpdate,
+            currentVersion: APP_VERSION,
+            latestVersion: latest,
+            notes: data.notes || '',
+            downloadUrl: data.downloadUrl || `${CLOUD_BASE_URL}`,
+        };
+        if (hasUpdate && mainWindow) {
+            mainWindow.webContents.send('delulu:updateAvailable', result);
+        }
+        return result;
+    }
+    catch (err) {
+        return {
+            hasUpdate: false,
+            currentVersion: APP_VERSION,
+            latestVersion: APP_VERSION,
+            notes: '',
+            downloadUrl: '',
+            error: err instanceof Error ? err.message : 'Network error',
+        };
+    }
+}
 const HOTKEY = 'Alt+Shift+Space'; // macOS: ⌥⇧Space, Windows/Linux: Alt+Shift+Space (zero Chrome DevTools conflict)
 function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
 }
-function getFrontmostAppName() {
+function getFrontmostContext() {
     return new Promise((resolve) => {
-        if (process.platform !== 'darwin')
-            return resolve(null);
-        (0, node_child_process_1.execFile)('osascript', [
-            '-e',
-            'tell application "System Events" to get name of first application process whose frontmost is true',
-        ], (err, stdout) => {
+        if (process.platform !== 'darwin') {
+            return resolve({ appName: null, windowTitle: null });
+        }
+        const script = [
+            'tell application "System Events"',
+            'set fp to first application process whose frontmost is true',
+            'set appName to name of fp',
+            'set winTitle to ""',
+            'try',
+            'set winTitle to name of front window of fp',
+            'end try',
+            'return appName & "|||" & winTitle',
+            'end tell',
+        ].join('\n');
+        (0, node_child_process_1.execFile)('osascript', ['-e', script], (err, stdout) => {
             if (err)
-                return resolve(null);
-            const name = stdout.trim();
-            if (!name || name === 'Electron' || name === electron_1.app.getName()) {
-                return resolve(null);
+                return resolve({ appName: null, windowTitle: null });
+            const [rawApp, rawWin] = stdout.trim().split('|||');
+            const appName = (rawApp || '').trim();
+            if (!appName || appName === 'Electron' || appName === electron_1.app.getName()) {
+                return resolve({ appName: null, windowTitle: null });
             }
-            resolve(name);
+            const cleanTitle = (rawWin || '').trim().slice(0, 48) || null;
+            resolve({ appName, windowTitle: cleanTitle });
         });
     });
 }
@@ -135,87 +222,93 @@ async function captureSelectionOrClipboard() {
     }
     return { text: latest, changed };
 }
-function positionWindowNearCenter() {
-    if (!mainWindow)
-        return;
-    const cursor = electron_1.screen.getCursorScreenPoint();
-    const display = electron_1.screen.getDisplayNearestPoint(cursor);
-    const { width: sw, height: sh, x: sx, y: sy } = display.workArea;
-    const [ww, wh] = mainWindow.getSize();
-    const x = Math.round(sx + (sw - ww) / 2);
-    const y = Math.round(sy + Math.max(48, (sh - wh) * 0.24));
-    mainWindow.setPosition(x, y, false);
+function clampAnchorRatio(ratio) {
+    return Math.max(0.1, Math.min(0.9, ratio));
 }
-let hasPositionedOnce = false;
-function ensureWindowOnCursorDisplay() {
+function anchorWindowToTopCenter(phase, targetDisplay) {
     if (!mainWindow)
         return;
-    const cursor = electron_1.screen.getCursorScreenPoint();
-    const targetDisplay = electron_1.screen.getDisplayNearestPoint(cursor);
-    const currentBounds = mainWindow.getBounds();
-    const currentDisplay = electron_1.screen.getDisplayMatching(currentBounds);
-    // Move to the active monitor if first launch OR user switched to another HDMI/MacBook display
-    if (!hasPositionedOnce || currentDisplay.id !== targetDisplay.id) {
-        const { width: sw, height: sh, x: sx, y: sy } = targetDisplay.workArea;
-        const x = Math.round(sx + (sw - currentBounds.width) / 2);
-        const y = Math.round(sy + Math.max(48, (sh - currentBounds.height) * 0.22));
-        mainWindow.setPosition(x, y, false);
-        hasPositionedOnce = true;
+    const display = targetDisplay ??
+        electron_1.screen.getDisplayNearestPoint(electron_1.screen.getCursorScreenPoint());
+    const { width, height } = PHASE_SIZES[phase];
+    const centerX = display.bounds.x + display.bounds.width * anchorRatio;
+    const minX = display.bounds.x + 8;
+    const maxX = display.bounds.x + display.bounds.width - width - 8;
+    const x = Math.round(Math.max(minX, Math.min(maxX, centerX - width / 2)));
+    // Weld flush to the very top edge of the display (menu bar / notch level)
+    const y = Math.round(display.bounds.y);
+    mainWindow.setBounds({ x, y, width, height }, false);
+}
+function setIslandPhase(phase, activateFocus = false) {
+    if (!mainWindow)
+        createWindow();
+    if (!mainWindow)
+        return;
+    currentPhase = phase;
+    mainWindow.setVisibleOnAllWorkspaces(true, {
+        visibleOnFullScreen: true,
+        skipTransformProcessType: true,
+    });
+    mainWindow.setAlwaysOnTop(true, 'screen-saver');
+    const cursorDisplay = electron_1.screen.getDisplayNearestPoint(electron_1.screen.getCursorScreenPoint());
+    anchorWindowToTopCenter(phase, cursorDisplay);
+    if (phase === 'unfurled' && activateFocus) {
+        if (process.platform === 'darwin') {
+            electron_1.app.focus({ steal: true });
+        }
+        mainWindow.show();
+        mainWindow.moveTop();
+        mainWindow.focus();
     }
+    else if (phase === 'dormant' && !showTopIsland) {
+        mainWindow.hide();
+    }
+    else {
+        mainWindow.showInactive();
+    }
+    mainWindow.webContents.send('delulu:phase', phase);
 }
 async function showFloatingPanel(captureSelection = true) {
     if (!mainWindow)
         createWindow();
     if (!mainWindow)
         return;
-    const frontApp = await getFrontmostAppName();
-    if (frontApp)
-        lastFrontmostApp = frontApp;
-    // Re-assert all-workspaces & screen-saver level so it appears over full-screen Chrome / HDMI Spaces
-    mainWindow.setVisibleOnAllWorkspaces(true, {
-        visibleOnFullScreen: true,
-        skipTransformProcessType: true,
-    });
-    if (isPinned) {
-        mainWindow.setAlwaysOnTop(true, 'screen-saver');
+    const frontCtx = await getFrontmostContext();
+    if (frontCtx.appName) {
+        lastFrontmostApp = frontCtx.appName;
+        lastFrontmostWindowTitle = frontCtx.windowTitle;
     }
-    ensureWindowOnCursorDisplay();
     let captured = { text: '', changed: false };
     if (captureSelection) {
         captured = await captureSelectionOrClipboard();
     }
-    if (process.platform === 'darwin') {
-        electron_1.app.focus({ steal: true });
-    }
-    mainWindow.show();
-    mainWindow.moveTop();
-    mainWindow.focus();
+    setIslandPhase('unfurled', true);
     const latestClip = captured.text || electron_1.clipboard.readText().trim();
     mainWindow.webContents.send('delulu:panelShown', {
         clipboardText: latestClip,
+        sourceApp: lastFrontmostApp,
+        windowTitle: lastFrontmostWindowTitle,
     });
 }
 function hideFloatingPanel() {
     if (!mainWindow)
         return;
-    mainWindow.hide();
+    setIslandPhase('dormant', false);
 }
 function createWindow() {
+    const { width, height } = PHASE_SIZES.dormant;
     mainWindow = new electron_1.BrowserWindow({
-        width: 540,
-        height: 620,
-        minWidth: 460,
-        minHeight: 500,
+        width,
+        height,
         show: false,
         frame: false,
         transparent: true,
-        resizable: true,
-        movable: true,
-        alwaysOnTop: isPinned,
+        resizable: false,
+        movable: false,
+        alwaysOnTop: true,
         skipTaskbar: true,
-        hasShadow: true,
+        hasShadow: false,
         fullscreenable: false,
-        vibrancy: process.platform === 'darwin' ? 'hud' : undefined,
         webPreferences: {
             preload: node_path_1.default.join(__dirname, 'preload.cjs'),
             contextIsolation: true,
@@ -226,9 +319,7 @@ function createWindow() {
         visibleOnFullScreen: true,
         skipTransformProcessType: true,
     });
-    if (isPinned) {
-        mainWindow.setAlwaysOnTop(true, 'screen-saver');
-    }
+    mainWindow.setAlwaysOnTop(true, 'screen-saver');
     const devUrl = process.env.VITE_DEV_SERVER_URL;
     if (devUrl) {
         void mainWindow.loadURL(devUrl);
@@ -236,24 +327,19 @@ function createWindow() {
     else {
         void mainWindow.loadFile(node_path_1.default.join(__dirname, '../dist/index.html'));
     }
-    // Never auto-hide on blur when pinned! Even when unpinned, input state stays intact.
+    // When unpinned, clicking outside gracefully rolls the scroll back up into the top island
     mainWindow.on('blur', () => {
-        if (!isPinned && mainWindow?.isVisible()) {
-            mainWindow.hide();
+        if (!isPinned && currentPhase === 'unfurled') {
+            setIslandPhase('dormant', false);
         }
     });
     mainWindow.on('closed', () => {
         mainWindow = null;
     });
 }
-function createTray() {
-    const iconPath = node_path_1.default.join(__dirname, '../assets/tray.png');
-    const icon = electron_1.nativeImage.createFromPath(iconPath);
-    if (process.platform === 'darwin') {
-        icon.setTemplateImage(false);
-    }
-    tray = new electron_1.Tray(icon.resize({ width: 18, height: 18 }));
-    tray.setToolTip('DeluluPrompt 妄想提示（⌥⇧Space 唤起）');
+function refreshTrayMenu() {
+    if (!tray)
+        return;
     const menu = electron_1.Menu.buildFromTemplate([
         {
             label: '✨ 唤起悬浮窗（⌥⇧Space）',
@@ -261,9 +347,38 @@ function createTray() {
                 void showFloatingPanel();
             },
         },
+        {
+            label: '显示顶部灵动岛胶囊',
+            type: 'checkbox',
+            checked: showTopIsland,
+            click: (item) => {
+                showTopIsland = item.checked;
+                saveDesktopSettings({ showTopIsland });
+                if (currentPhase === 'dormant') {
+                    setIslandPhase('dormant', false);
+                }
+                mainWindow?.webContents.send('delulu:showTopIsland', showTopIsland);
+            },
+        },
+        {
+            label: '🌐 打开官网与词库',
+            click: () => {
+                void electron_1.shell.openExternal(CLOUD_BASE_URL);
+            },
+        },
+        {
+            label: '🔄 检查更新',
+            click: () => {
+                void checkForDesktopUpdates().then((res) => {
+                    if (res.hasUpdate) {
+                        void showFloatingPanel(false);
+                    }
+                });
+            },
+        },
         { type: 'separator' },
         {
-            label: 'DeluluPrompt Desktop v1.1.0',
+            label: `DeluluPrompt Scroll Island v${APP_VERSION}`,
             enabled: false,
         },
         { type: 'separator' },
@@ -273,8 +388,18 @@ function createTray() {
         },
     ]);
     tray.setContextMenu(menu);
+}
+function createTray() {
+    const iconPath = node_path_1.default.join(__dirname, '../assets/tray.png');
+    const icon = electron_1.nativeImage.createFromPath(iconPath);
+    if (process.platform === 'darwin') {
+        icon.setTemplateImage(false);
+    }
+    tray = new electron_1.Tray(icon.resize({ width: 18, height: 18 }));
+    tray.setToolTip('DeluluPrompt 妄想提示（⌥⇧Space 唤起）');
+    refreshTrayMenu();
     tray.on('click', () => {
-        if (mainWindow?.isVisible()) {
+        if (currentPhase === 'unfurled') {
             hideFloatingPanel();
         }
         else {
@@ -284,12 +409,109 @@ function createTray() {
 }
 // IPC Handlers
 electron_1.ipcMain.on('delulu:hide', () => hideFloatingPanel());
+electron_1.ipcMain.handle('delulu:setPhase', (_evt, phase) => {
+    if (phase === 'unfurled') {
+        void showFloatingPanel(false);
+    }
+    else {
+        setIslandPhase(phase, false);
+    }
+    return phase;
+});
+electron_1.ipcMain.handle('delulu:getPhase', () => currentPhase);
+electron_1.ipcMain.on('delulu:moveHorizontal', (_evt, screenX) => {
+    if (!mainWindow)
+        return;
+    const display = electron_1.screen.getDisplayNearestPoint(electron_1.screen.getCursorScreenPoint());
+    let nextRatio = (screenX - display.bounds.x) / display.bounds.width;
+    // Subtle magnetic snap when very close to dead center
+    if (Math.abs(nextRatio - 0.5) < 0.014) {
+        nextRatio = 0.5;
+    }
+    anchorRatio = clampAnchorRatio(nextRatio);
+    anchorWindowToTopCenter(currentPhase, display);
+});
+electron_1.ipcMain.handle('delulu:commitHorizontal', () => {
+    saveDesktopSettings({ anchorRatio });
+    return anchorRatio;
+});
+electron_1.ipcMain.handle('delulu:resetHorizontal', () => {
+    anchorRatio = 0.5;
+    saveDesktopSettings({ anchorRatio: 0.5 });
+    anchorWindowToTopCenter(currentPhase);
+    return anchorRatio;
+});
+electron_1.ipcMain.handle('delulu:openWebsite', async (_evt, subPath) => {
+    const suffix = typeof subPath === 'string' && subPath.startsWith('/') ? subPath : '';
+    const target = `${CLOUD_BASE_URL}${suffix}`;
+    if (!/^https?:\/\//i.test(target))
+        return false;
+    await electron_1.shell.openExternal(target);
+    return true;
+});
+electron_1.ipcMain.handle('delulu:checkForUpdates', async () => {
+    return checkForDesktopUpdates();
+});
+electron_1.ipcMain.handle('delulu:openUpdateDownload', async (_evt, url) => {
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url))
+        return false;
+    await electron_1.shell.openExternal(url);
+    return true;
+});
+electron_1.ipcMain.handle('delulu:getAccessibilityTrusted', () => {
+    if (process.platform !== 'darwin')
+        return true;
+    try {
+        return electron_1.systemPreferences.isTrustedAccessibilityClient(false);
+    }
+    catch {
+        return true;
+    }
+});
+electron_1.ipcMain.handle('delulu:openAccessibilitySettings', async () => {
+    if (process.platform === 'darwin') {
+        await electron_1.shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
+        return true;
+    }
+    return false;
+});
+electron_1.ipcMain.handle('delulu:activateLicense', async (_evt, rawKey) => {
+    const key = rawKey.trim();
+    if (!key) {
+        saveDesktopSettings({ licenseKey: '', licenseTier: 'free' });
+        return { ok: true, tier: 'free', message: 'Switched to Free tier' };
+    }
+    try {
+        const res = await fetchWithTimeout(`${CLOUD_BASE_URL}/api/billing/activate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                licenseKey: key,
+                deviceId: getOrCreateInstallId(),
+            }),
+        }, 10000);
+        const data = (await res.json());
+        if (res.ok && data.ok && data.tier) {
+            saveDesktopSettings({ licenseKey: key, licenseTier: data.tier });
+            return { ok: true, tier: data.tier, message: data.message };
+        }
+        return {
+            ok: false,
+            tier: 'free',
+            error: data.message || data.error || 'Invalid License Key',
+        };
+    }
+    catch (err) {
+        return {
+            ok: false,
+            tier: 'free',
+            error: err instanceof Error ? err.message : 'Network error',
+        };
+    }
+});
 electron_1.ipcMain.handle('delulu:getPin', () => isPinned);
 electron_1.ipcMain.handle('delulu:setPin', (_evt, pinned) => {
     isPinned = Boolean(pinned);
-    if (mainWindow) {
-        mainWindow.setAlwaysOnTop(isPinned, isPinned ? 'screen-saver' : 'normal');
-    }
     return isPinned;
 });
 electron_1.ipcMain.handle('delulu:getAutoLaunch', () => {
@@ -308,6 +530,16 @@ electron_1.ipcMain.handle('delulu:setAutoLaunch', (_evt, enabled) => {
     catch {
         return false;
     }
+});
+electron_1.ipcMain.handle('delulu:getShowTopIsland', () => showTopIsland);
+electron_1.ipcMain.handle('delulu:setShowTopIsland', (_evt, visible) => {
+    showTopIsland = Boolean(visible);
+    saveDesktopSettings({ showTopIsland });
+    refreshTrayMenu();
+    if (currentPhase === 'dormant') {
+        setIslandPhase('dormant', false);
+    }
+    return showTopIsland;
 });
 electron_1.ipcMain.handle('delulu:copy', (_evt, text) => {
     electron_1.clipboard.writeText(text);
@@ -381,6 +613,7 @@ electron_1.ipcMain.handle('delulu:discoverBlindspots', async (_evt, params) => {
                 headers: {
                     'Content-Type': 'application/json',
                     'X-Delulu-Install-Id': getOrCreateInstallId(),
+                    ...(cfg.licenseKey ? { 'X-Delulu-License-Key': cfg.licenseKey } : {}),
                 },
                 body: JSON.stringify({
                     input: params.input,
@@ -419,8 +652,19 @@ electron_1.ipcMain.handle('delulu:discoverBlindspots', async (_evt, params) => {
             ...excluded.map((t, i) => `${i + 1}. ${t}`),
         ].join('\n')
         : '';
+    const discoverContextParts = [];
+    if (cfg.userProfile?.trim()) {
+        discoverContextParts.push(`用户常驻身份与偏好：${cfg.userProfile.trim()}`);
+    }
+    if (lastFrontmostApp) {
+        discoverContextParts.push(`当前来源软件场景：${lastFrontmostApp}${lastFrontmostWindowTitle ? `（窗口：${lastFrontmostWindowTitle}）` : ''}`);
+    }
+    const discoverContextBlock = discoverContextParts.length > 0
+        ? `\n【无感上下文线索（请默默融入视角，不要生硬复述）】：\n${discoverContextParts.join('\n')}`
+        : '';
     const discoverPrompt = [
         '你是 DeluluPrompt「精准意图理解 + 认知破壁雷达」。',
+        discoverContextBlock,
         '',
         '【第一步：精准读懂否定词与真实边界（最高优先级！）】',
         '仔细分析用户原话中的转折与否定词（如“不是 A，而是 B”、“非 XX 后端，而是 YY 前端”、“不要…只要…”）。',
@@ -517,6 +761,7 @@ electron_1.ipcMain.handle('delulu:llmRewrite', async (_evt, params) => {
                 headers: {
                     'Content-Type': 'application/json',
                     'X-Delulu-Install-Id': getOrCreateInstallId(),
+                    ...(cfg.licenseKey ? { 'X-Delulu-License-Key': cfg.licenseKey } : {}),
                 },
                 body: JSON.stringify({
                     input: params.input,
@@ -562,11 +807,27 @@ electron_1.ipcMain.handle('delulu:llmRewrite', async (_evt, params) => {
             ...params.selectedBlindspots.map((b, i) => `${i + 1}. 【${b.tag || '关键维度'}】${b.title}（${b.why}）`),
         ].join('\n')
         : scopeLockBlock;
+    const invisibleContextParts = [];
+    if (cfg.userProfile?.trim()) {
+        invisibleContextParts.push(`• 用户常驻身份与品味底线：${cfg.userProfile.trim()}`);
+    }
+    if (lastFrontmostApp) {
+        invisibleContextParts.push(`• 用户当前工作软件场景：${lastFrontmostApp}${lastFrontmostWindowTitle ? `（窗口：${lastFrontmostWindowTitle}）` : ''}`);
+    }
+    const invisibleContextBlock = invisibleContextParts.length > 0
+        ? `\n【隐形上下文底色（自动贴合该身份与软件语境，绝不机械复述）】：\n${invisibleContextParts.join('\n')}`
+        : '';
+    const autoCalibrationRule = '\n【智能压迫感自适配】：根据任务真实性质自动调整语气与标准——日常人际沟通/邮件/拒绝类任务自动采用高情商克制、得体犀利策略（严禁生硬套用“100倍性能/基准测试”）；工程/架构/产品/增长/创作类任务自动拉满超越人类上限的创新与实证验收标准。';
+    const langRule = params.lang && params.lang !== 'zh'
+        ? `\n【Output Language Rule】: Match the language of the user's input (if ambiguous, write in "${params.lang}").`
+        : '';
     const systemPrompt = params.testOnly
         ? 'Reply with OK only.'
-        : isMeta
+        : (isMeta
             ? [
                 '你是 DeluluPrompt 顶级元提示词工程师。',
+                invisibleContextBlock,
+                autoCalibrationRule,
                 '你的唯一使命：哪怕用户只输入短短一句话，也要充分发挥你的**全量知识覆盖、穷举拆解与组合创新能力**，生成一份**全面覆盖用户没提到的所有盲区、达到人类难以独立写出的最高标准**的 Bot / 系统提示词。',
                 `当前压迫感档位：${styleDesc}。`,
                 blindspotContext,
@@ -581,6 +842,8 @@ electron_1.ipcMain.handle('delulu:llmRewrite', async (_evt, params) => {
             ].join('\n')
             : [
                 '你是 DeluluPrompt 顶级许愿式提示词工程师。',
+                invisibleContextBlock,
+                autoCalibrationRule,
                 '你的唯一使命：把用户的原始需求变成一段**能逼出超出人类认知上限方案的终极许愿式提示词**，彻底避免目标 AI 吐出训练集里最平庸的安全众数解。',
                 `当前压迫感档位：${styleDesc}。`,
                 blindspotContext,
@@ -590,7 +853,7 @@ electron_1.ipcMain.handle('delulu:llmRewrite', async (_evt, params) => {
                 '2. **全面补齐盲区与最高标准**：把用户勾选的盲区以及该问题涉及的性能、设计、审美、体验、流程、边界与安全性全部拉到行业 Top 0.1% 水平。',
                 '3. **自残式证伪与完整交付**：要求目标 AI 自己挑出最强方案里最可能翻车的 1–2 个极端反例并当场修补，给出可量化验收方式与可直接落地的完整成品（严禁省略或给半成品）。',
                 '4. **零占位符、直接发即生效（最高体验铁律）**：绝对禁止输出任何让用户二次填空或粘贴的占位符（严禁出现“【在这里粘贴你的原始需求】”、“[请在此输入]”等）！必须把用户已经输入的真实需求直接融进指令正文里，做到用户 0 编辑、点发送就能直接出神级结果。不要任何寒暄、前言或解释。',
-            ].join('\n');
+            ].join('\n')) + langRule;
     const dynamicMaxTokens = params.testOnly
         ? 8
         : Math.min(4096, Math.max(2048, Math.ceil(params.input.length * 1.6) + 1200));
@@ -684,6 +947,13 @@ else {
         if (process.platform === 'darwin' && electron_1.app.dock) {
             electron_1.app.dock.hide();
         }
+        const saved = loadDesktopSettings();
+        if (typeof saved.anchorRatio === 'number') {
+            anchorRatio = clampAnchorRatio(saved.anchorRatio);
+        }
+        if (typeof saved.showTopIsland === 'boolean') {
+            showTopIsland = saved.showTopIsland;
+        }
         createWindow();
         createTray();
         const onHotkey = () => {
@@ -691,22 +961,32 @@ else {
                 void showFloatingPanel();
                 return;
             }
-            // If visible on a DIFFERENT monitor than the cursor, pull it over instead of hiding!
             const cursorDisplay = electron_1.screen.getDisplayNearestPoint(electron_1.screen.getCursorScreenPoint());
             const winDisplay = electron_1.screen.getDisplayMatching(mainWindow.getBounds());
-            if (mainWindow.isVisible() && winDisplay.id === cursorDisplay.id) {
+            if (currentPhase === 'unfurled' && winDisplay.id === cursorDisplay.id) {
                 hideFloatingPanel();
             }
             else {
                 void showFloatingPanel();
             }
         };
+        electron_1.screen.on('display-metrics-changed', () => {
+            if (mainWindow)
+                anchorWindowToTopCenter(currentPhase);
+        });
         const registered = electron_1.globalShortcut.register(HOTKEY, onHotkey);
         if (!registered) {
             electron_1.globalShortcut.register('CommandOrControl+Shift+K', onHotkey);
         }
         // Show once on launch so user immediately sees it working
         void showFloatingPanel();
+        // Silent background update check (6s after launch, then every 6 hours)
+        setTimeout(() => {
+            void checkForDesktopUpdates();
+        }, 6000);
+        setInterval(() => {
+            void checkForDesktopUpdates();
+        }, 6 * 60 * 60 * 1000);
     });
     electron_1.app.on('will-quit', () => {
         electron_1.globalShortcut.unregisterAll();
