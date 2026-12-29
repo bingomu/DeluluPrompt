@@ -653,7 +653,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
               </div>
 
               {/* Single Primary CTA right below comparison */}
-              <div className="mt-8 text-center">
+              <div className="mt-8 flex flex-wrap items-center justify-center gap-3 text-center">
                 <motion.button
                   type="button"
                   whileHover={{ scale: 1.03 }}
@@ -663,7 +663,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                   className="inline-flex items-center gap-2 rounded-full bg-zinc-100 px-7 py-3.5 text-sm font-semibold text-zinc-950 shadow-[0_0_40px_rgba(255,255,255,0.2)] transition hover:bg-amber-300"
                 >
                   <Zap className="h-4 w-4 fill-zinc-950 text-zinc-950" />
-                  <span>免费添加到 Chrome（3 秒搞定，无需注册）</span>
+                  <span>获取 740 KB 原生桌面灵动岛（跨软件通吃）</span>
                 </motion.button>
               </div>
             </motion.div>

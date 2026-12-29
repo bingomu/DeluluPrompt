@@ -299,6 +299,13 @@ export const App: React.FC = () => {
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [accessibilityTrusted, setAccessibilityTrusted] = useState(true);
+  const [accessibilityDismissed, setAccessibilityDismissed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('delulu_ax_banner_dismissed_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [licenseInput, setLicenseInput] = useState('');
   const [showLicenseText, setShowLicenseText] = useState(false);
   const [activatingLicense, setActivatingLicense] = useState(false);
@@ -492,10 +499,9 @@ export const App: React.FC = () => {
       return;
     }
 
-    if (
-      resetIfConsumed &&
-      (lastOptimizedRef.current || stageRef.current === 'result')
-    ) {
+    // Only clear back to empty input if the user ALREADY finished (copied/pasted) the previous result.
+    // Never wipe an active uncopied result screen just because the user briefly clicked another window!
+    if (resetIfConsumed && lastOptimizedRef.current) {
       setSourceText('');
       setStage('input');
       setBlindspots([]);
@@ -536,6 +542,7 @@ export const App: React.FC = () => {
 
     const unsubPanelShown = api.onPanelShown(
       ({ clipboardText, sourceApp, windowTitle }) => {
+        void api.getAccessibilityTrusted().then(setAccessibilityTrusted);
         if (sourceApp) {
           setSourceContext({
             appName: sourceApp,
@@ -1664,13 +1671,49 @@ export const App: React.FC = () => {
                     </div>
                   )}
 
-                  <textarea
-                    value={finalPrompt}
-                    onChange={(e) => setFinalPrompt(e.target.value)}
-                    className="dp-input-box w-full flex-1 resize-none break-words rounded-2xl p-4 text-xs leading-relaxed outline-none"
-                  />
+                  <div className="relative flex flex-1 flex-col overflow-hidden rounded-2xl">
+                    {generating && (
+                      <div className="dp-shimmer-track absolute inset-x-0 top-0 z-20 h-1 overflow-hidden">
+                        <div className="dp-shimmer-bar h-full w-1/2" />
+                      </div>
+                    )}
+                    <textarea
+                      value={finalPrompt}
+                      onChange={(e) => setFinalPrompt(e.target.value)}
+                      disabled={generating}
+                      className={`dp-input-box w-full flex-1 resize-none break-words rounded-2xl p-4 text-xs leading-relaxed outline-none transition-opacity ${
+                        generating ? 'opacity-40' : 'opacity-100'
+                      }`}
+                    />
+                    {generating && (
+                      <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+                        <div
+                          className="inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold shadow-xl"
+                          style={{
+                            borderColor: 'var(--dp-border-strong)',
+                            background: 'var(--dp-bg)',
+                            color: 'var(--dp-text)',
+                          }}
+                        >
+                          <Loader2
+                            className="h-3.5 w-3.5 animate-spin"
+                            style={{ color: 'var(--dp-accent)' }}
+                          />
+                          <span>
+                            正在切换「
+                            {level === 'mild'
+                              ? t.intensityMild
+                              : level === 'xqc'
+                                ? t.intensityRage
+                                : t.intensity100x}
+                            」档位重炼，请稍候…
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
 
-                  {!accessibilityTrusted && (
+                  {!accessibilityTrusted && !accessibilityDismissed && (
                     <div
                       className="mt-2 flex shrink-0 items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-[11px]"
                       style={{
@@ -1682,9 +1725,18 @@ export const App: React.FC = () => {
                       <span className="truncate">{t.accessibilityHint}</span>
                       <button
                         type="button"
-                        onClick={() =>
-                          void window.deluluDesktop?.openAccessibilitySettings()
-                        }
+                        onClick={() => {
+                          setAccessibilityDismissed(true);
+                          try {
+                            window.localStorage.setItem(
+                              'delulu_ax_banner_dismissed_v1',
+                              '1'
+                            );
+                          } catch {
+                            // ignore
+                          }
+                          void window.deluluDesktop?.openAccessibilitySettings();
+                        }}
                         className="shrink-0 whitespace-nowrap font-semibold underline-offset-2 hover:underline"
                         style={{ color: 'var(--dp-accent)' }}
                       >

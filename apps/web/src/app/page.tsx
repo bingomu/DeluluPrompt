@@ -114,9 +114,9 @@ export default function HomePage() {
                 {/* Primary Path: macOS Top Scroll Island v2.3.3 */}
                 <div className="rounded-2xl border border-amber-400/30 bg-white/[0.04] p-4">
                   <div className="flex items-center justify-between text-xs font-semibold text-amber-300">
-                    <span>macOS 顶栏卷轴灵动岛（v2.3.3 · 推荐）</span>
+                    <span>macOS 顶栏卷轴灵动岛（v2.3.3 · 仅 740 KB）</span>
                     <span className="rounded-full border border-amber-400/35 bg-amber-400/10 px-2 py-0.5 text-[10px]">
-                      跨软件通吃
+                      原生极速
                     </span>
                   </div>
                   <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">

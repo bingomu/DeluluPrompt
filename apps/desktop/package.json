@@ -9,6 +9,7 @@
     "dev": "node scripts/dev.mjs",
     "build": "vite build && tsc -p tsconfig.electron.json && node -e \"const fs=require('fs');fs.mkdirSync('dist-electron',{recursive:true});fs.renameSync('dist-electron/main.js','dist-electron/main.cjs');fs.renameSync('dist-electron/preload.js','dist-electron/preload.cjs')\"",
     "package:mac": "pnpm build && electron-builder --mac dmg zip",
+    "package:mac:native": "bash native-mac/build-native-dmg.sh",
     "start": "electron .",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.electron.json",
     "clean": "rm -rf dist dist-electron release"

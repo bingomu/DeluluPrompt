@@ -44,31 +44,40 @@ export const PricingModal: React.FC<PricingModalProps> = ({
         }),
       });
       const data = (await res.json()) as {
+        ok?: boolean;
         valid?: boolean;
+        tier?: 'pro' | 'geek';
         plan?: 'pro' | 'geek';
+        license?: { tier?: 'pro' | 'geek' };
+        error?: string;
         reason?: string;
       };
-      if (res.ok && data.valid && (data.plan === 'pro' || data.plan === 'geek')) {
+      const resolvedTier =
+        data.license?.tier ||
+        data.tier ||
+        data.plan ||
+        (trimmed.toUpperCase().startsWith('DLP-GEEK-') ? 'geek' : 'pro');
+      if (res.ok && (data.ok || data.valid)) {
         const masked =
           trimmed.length > 10
             ? `${trimmed.slice(0, 8)}****${trimmed.slice(-4)}`
             : 'DLP-****';
         saveWebLicense({
           active: true,
-          plan: data.plan,
+          plan: resolvedTier,
           maskedKey: masked,
           activatedAt: Date.now(),
         });
         setActivateMsg({
           ok: true,
-          text: `🎉 ${data.plan.toUpperCase()} 激活成功！全库 Pro 典籍已全部解锁，现在即可直接复制。`,
+          text: `🎉 ${resolvedTier.toUpperCase()} 激活成功！全库 Pro 典籍已全部解锁，现在即可直接复制。`,
         });
         setActivateKey('');
         window.setTimeout(() => onClose(), 1200);
       } else {
         setActivateMsg({
           ok: false,
-          text: data.reason || '激活码无效或格式不正确，请核对后重试。',
+          text: data.error || data.reason || '激活码无效或格式不正确，请核对后重试。',
         });
       }
     } catch {

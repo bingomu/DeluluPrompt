@@ -50,6 +50,8 @@ export const App: React.FC = () => {
   const [licenseInput, setLicenseInput] = useState('');
   const [licenseStatus, setLicenseStatus] = useState<string | null>(null);
   const [showKey, setShowKey] = useState(false);
+  const [showLicenseKey, setShowLicenseKey] = useState(false);
+  const [activating, setActivating] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
   useEffect(() => {
@@ -65,17 +67,54 @@ export const App: React.FC = () => {
       setLicenseStatus('Key 格式无效，请检查是否完整复制');
       return;
     }
-    const tier = key.startsWith('DLP-GEEK-') ? 'geek' : 'pro';
-    const next = await saveSettings({
-      license: {
-        key,
-        tier,
-        email: settings.license.email,
-        activatedAt: Date.now(),
-      },
-    });
-    setSettings(next);
-    setLicenseStatus(`已激活 ${tier === 'geek' ? 'Geek 终身 BYOK' : 'Pro 订阅'} 权益 ✓`);
+    setActivating(true);
+    setLicenseStatus('正在校验签名...');
+    try {
+      const apiBase =
+        (import.meta.env.VITE_DELULU_WEB_ORIGIN as string | undefined)?.replace(
+          /\/$/,
+          ''
+        ) || 'http://localhost:4817';
+      const res = await fetch(`${apiBase}/api/billing/activate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          licenseKey: key,
+          deviceId: 'chrome-extension',
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        valid?: boolean;
+        tier?: 'pro' | 'geek';
+        license?: { tier?: 'pro' | 'geek' };
+        error?: string;
+      };
+      if (!res.ok || !(data.ok || data.valid)) {
+        setLicenseStatus(`激活失败：${data.error || '签名校验未通过'}`);
+        return;
+      }
+      const tier =
+        data.license?.tier ||
+        data.tier ||
+        (key.startsWith('DLP-GEEK-') ? 'geek' : 'pro');
+      const next = await saveSettings({
+        license: {
+          key,
+          tier,
+          email: settings.license.email,
+          activatedAt: Date.now(),
+        },
+      });
+      setSettings(next);
+      setLicenseStatus(
+        `已激活 ${tier === 'geek' ? 'Geek 终身 BYOK' : 'Pro 订阅'} 权益 ✓`
+      );
+    } catch {
+      setLicenseStatus('网络错误：无法连接校验服务器，请稍后重试');
+    } finally {
+      setActivating(false);
+    }
   };
 
   const rank = getAchievementRank(settings.rewriteCount);
