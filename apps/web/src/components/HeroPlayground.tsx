@@ -30,15 +30,27 @@ const WEB_PRESETS: PlaygroundPreset[] = [
   },
 ];
 
+import {
+  WEB_REALMS,
+  WEB_REALM_ORDER,
+  type WebRealmId,
+} from '@/lib/realm';
+import { QuestBar } from '@/components/QuestBar';
+import { updateQuestState } from '@/lib/onboardingQuest';
+import { stashPrompt } from '@/lib/ephemeralStash';
+
 const SPRING = { type: 'spring' as const, stiffness: 400, damping: 30 };
 
 interface HeroPlaygroundProps {
+  realm?: WebRealmId;
   onInstallClick: () => void;
 }
 
 export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
+  realm = 'cyber',
   onInstallClick,
 }) => {
+  const realmCfg = WEB_REALMS[realm];
   const [selectedPresetId, setSelectedPresetId] = useState(
     WEB_PRESETS[0].id
   );
@@ -82,6 +94,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
     setScopeSummary('');
     setSeenTitles([]);
     setBatchIndex(0);
+    updateQuestState((prev) => ({ ...prev, step1Wish: true }));
     playDeluluSound('pop', true);
     if (result) {
       void triggerTransform(preset.prompt, preset.defaultCapsule, 0);
@@ -163,6 +176,11 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
       if (res.ok) {
         const data = (await res.json()) as RewriteResult;
         setResult(data);
+        updateQuestState((prev) => ({
+          ...prev,
+          step1Wish: true,
+          step2Generate: true,
+        }));
       } else {
         setResult(
           rewriteLocally({
@@ -173,6 +191,11 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
             intensityBoost: targetBoost,
           })
         );
+        updateQuestState((prev) => ({
+          ...prev,
+          step1Wish: true,
+          step2Generate: true,
+        }));
       }
     } catch {
       setResult(
@@ -184,16 +207,38 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
           intensityBoost: targetBoost,
         })
       );
+      updateQuestState((prev) => ({
+        ...prev,
+        step1Wish: true,
+        step2Generate: true,
+      }));
     } finally {
       window.setTimeout(() => setIsTransforming(false), 180);
     }
   };
 
-  const handleCopyPrompt = async () => {
+  const handleCopyPrompt = async (e?: React.MouseEvent<HTMLButtonElement>) => {
     if (!result) return;
+    const rect = e?.currentTarget?.getBoundingClientRect();
+    const origin = rect
+      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+      : undefined;
+    const fullText = buildHeroWishPrompt(result);
     try {
-      await navigator.clipboard.writeText(buildHeroWishPrompt(result));
+      await navigator.clipboard.writeText(fullText);
       setCopied(true);
+      stashPrompt({
+        id: `hero-${input.trim().slice(0, 24) || 'wish'}`,
+        title: input.trim().slice(0, 18) || '许愿终稿',
+        content: fullText,
+        origin,
+      });
+      updateQuestState((prev) => ({
+        ...prev,
+        step1Wish: true,
+        step2Generate: true,
+        step3Copy: true,
+      }));
       playDeluluSound('success', true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -218,38 +263,69 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
   };
 
   return (
-    <section className="spotlight-bg relative flex min-h-screen flex-col items-center justify-center px-5 pt-24 pb-20">
-      <div className="mx-auto w-full max-w-4xl text-center">
-        {/* Punchy viral Hero H1 with zero-orphan balanced wrapping */}
-        <motion.h1
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={SPRING}
-          className="mx-auto max-w-4xl text-3xl font-bold tracking-tight text-zinc-50 [text-wrap:balance] sm:text-5xl md:text-[54px] md:leading-[1.15]"
-        >
-          别拿人类天花板，限制 AI 上限。
-        </motion.h1>
+    <section className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-5 pt-24 pb-20">
+      {/* Full-Bleed Cinema-Grade 4-Realm Sanctuary Backdrops (Stacked for 0ms GPU crossfade) */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        {WEB_REALM_ORDER.map((id) => {
+          const cfg = WEB_REALMS[id];
+          const active = realm === id;
+          return (
+            <img
+              key={id}
+              src={cfg.heroImage}
+              alt=""
+              loading="eager"
+              decoding="async"
+              className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-500 will-change-[opacity] ${
+                active ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
+          );
+        })}
+        {/* Soft center-only readability veil (keeps temple, deity, wishing tree plaques & pillars vivid on perimeter) */}
+        <div
+          className="absolute inset-0 transition-opacity duration-300"
+          style={{ background: realmCfg.heroScrim }}
+        />
+        {/* Seamless bottom horizon fade into Screen 2's --wr-bg */}
+        <div
+          className="absolute inset-x-0 bottom-0 h-44"
+          style={{
+            background: 'linear-gradient(to bottom, transparent 0%, var(--wr-bg) 100%)',
+          }}
+        />
+      </div>
 
-        <motion.p
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ ...SPRING, delay: 0.06 }}
-          className="mx-auto mt-5 max-w-2xl text-sm leading-relaxed text-zinc-400 [text-wrap:pretty] sm:text-base"
+      <div className="relative z-10 mx-auto w-full max-w-4xl text-center">
+        {/* Realm-Native Hero H1 with zero-orphan balanced wrapping (4-Realm Switcher moved cleanly to Navbar) */}
+        <h1
+          key={`h1-${realm}`}
+          className={`animate-tab-in mx-auto max-w-4xl text-3xl font-bold tracking-tight [text-wrap:balance] sm:text-5xl md:text-[54px] md:leading-[1.16] ${realmCfg.fontClass}`}
+          style={{
+            color: 'var(--wr-text)',
+            textShadow: realmCfg.isLight
+              ? '0 2px 20px rgba(255, 250, 238, 0.94), 0 1px 2px rgba(255, 255, 255, 0.78)'
+              : '0 4px 28px rgba(0, 0, 0, 0.82)',
+          }}
         >
-          写出你自己都想不到的需求，逼 AI 交出颠覆最高标准的解法。
-        </motion.p>
+          {realmCfg.headline}
+        </h1>
 
-        <motion.p
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.4, delay: 0.12 }}
-          className="mt-2.5 text-xs tracking-wide text-zinc-500 [text-wrap:balance]"
+        <p
+          key={`sub-${realm}`}
+          className="animate-tab-in mx-auto mt-5 max-w-2xl text-sm leading-relaxed [text-wrap:pretty] sm:text-base"
+          style={{
+            color: 'var(--wr-muted)',
+            textShadow: realmCfg.isLight
+              ? '0 1px 14px rgba(255, 250, 238, 0.96)'
+              : '0 2px 18px rgba(0, 0, 0, 0.78)',
+          }}
         >
-          Stop capping AI with human ceilings.
-        </motion.p>
+          {realmCfg.subheadline}
+        </p>
 
-        {/* 4 Zero-Thinking Quick-Fill Chips (incl. Meta Bot Builder) */}
-        <div className="mt-10 flex flex-wrap items-center justify-center gap-2.5">
+        {/* 4 Zero-Thinking Quick-Fill Chips */}
+        <div className="mt-9 flex flex-wrap items-center justify-center gap-2">
           {WEB_PRESETS.map((preset) => {
             const active = selectedPresetId === preset.id;
             return (
@@ -257,11 +333,20 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
                 key={preset.id}
                 type="button"
                 onClick={() => handleChipClick(preset.id)}
-                className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
+                className="rounded-full border px-3.5 py-1.5 text-xs font-medium transition"
+                style={
                   active
-                    ? 'border-white/25 bg-white/10 text-zinc-100'
-                    : 'border-transparent bg-white/[0.02] text-zinc-500 hover:border-white/10 hover:text-zinc-200'
-                }`}
+                    ? {
+                        borderColor: 'var(--wr-border-strong)',
+                        background: 'var(--wr-surface)',
+                        color: 'var(--wr-text)',
+                      }
+                    : {
+                        borderColor: 'transparent',
+                        background: 'var(--wr-surface-soft)',
+                        color: 'var(--wr-muted)',
+                      }
+                }
               >
                 {preset.chipLabel}
               </button>
@@ -269,7 +354,7 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
           })}
         </div>
 
-        {/* Central Glowing Interactive Input Bar */}
+        {/* Central Wishing Altar Input Bar */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -278,42 +363,55 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
           className="mx-auto mt-5 max-w-2xl"
         >
           <div
-            className={`glass-panel flex items-center gap-2 rounded-2xl p-2 transition duration-300 ${
-              isTransforming
-                ? 'border-amber-400/70 shadow-[0_0_48px_rgba(245,158,11,0.32)]'
-                : 'border-white/15 shadow-[0_0_40px_rgba(245,158,11,0.12)] focus-within:border-amber-400/50'
-            }`}
+            className="glass-panel flex flex-col gap-2 rounded-2xl p-2.5 transition duration-300 sm:flex-row sm:items-center"
+            style={{
+              borderColor: isTransforming
+                ? 'var(--wr-border-strong)'
+                : 'var(--wr-border)',
+            }}
           >
             <input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="输入你平时随手丢给 AI 的一句话..."
-              className="w-full bg-transparent px-4 py-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none sm:text-base"
+              placeholder={realmCfg.placeholder}
+              className="wr-input w-full bg-transparent px-3.5 py-2.5 text-sm focus:outline-none sm:text-base"
+              style={{ color: 'var(--wr-text)' }}
             />
-            <button
-              type="button"
-              disabled={discovering}
-              onClick={() => void handleDiscoverBlindspots(false)}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-transparent px-3 py-3 text-xs font-medium text-zinc-400 transition hover:border-white/10 hover:bg-white/[0.05] hover:text-zinc-100 disabled:opacity-50 sm:text-sm"
-            >
-              {discovering ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Radar className="h-4 w-4" />
-              )}
-              <span>引导许愿</span>
-            </button>
-            <motion.button
-              type="submit"
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.96 }}
-              transition={SPRING}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-amber-400 px-5 py-3 text-sm font-bold text-zinc-950 shadow-[0_0_28px_rgba(245,158,11,0.45)] transition hover:bg-amber-300"
-            >
-              <Sparkles className="h-4 w-4 text-zinc-950" />
-              <span>{isTransforming ? '许愿中...' : '一键许愿'}</span>
-            </motion.button>
+            <div className="flex shrink-0 items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={discovering}
+                onClick={() => void handleDiscoverBlindspots(false)}
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition disabled:opacity-50 sm:text-sm"
+                style={{
+                  background: 'var(--wr-secondary-bg)',
+                  borderColor: 'var(--wr-secondary-border)',
+                  color: 'var(--wr-secondary-fg)',
+                }}
+              >
+                {discovering ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Radar className="h-4 w-4" />
+                )}
+                <span>{realmCfg.guidedCta}</span>
+              </button>
+              <motion.button
+                type="submit"
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.97 }}
+                transition={SPRING}
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-bold shadow-md transition sm:text-sm"
+                style={{
+                  background: 'var(--wr-accent)',
+                  color: 'var(--wr-accent-fg)',
+                }}
+              >
+                <Sparkles className="h-4 w-4" />
+                <span>{isTransforming ? '许愿中...' : realmCfg.primaryCta}</span>
+              </motion.button>
+            </div>
           </div>
         </form>
 
@@ -571,6 +669,18 @@ export const HeroPlayground: React.FC<HeroPlaygroundProps> = ({
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* Gamified 3-Step Onboarding Quest Strip (Zero-Modal, Dopamine-Driven) */}
+        <QuestBar
+          context="hero"
+          onJumpToStep={(step) => {
+            if (step === 1) {
+              handleChipClick(WEB_PRESETS[0].id);
+            } else if (step === 2) {
+              void triggerTransform();
+            }
+          }}
+        />
       </div>
     </section>
   );

@@ -1,0 +1,74 @@
+[
+  {
+    "id": "tpl-design-hero-editorial",
+    "title": "拒绝 AI 模板味 · 高级官网首屏重构",
+    "category": "design",
+    "tier": "free",
+    "oneLiner": "把平庸紫蓝渐变首屏改造成 Apple / 杂志级视觉留白与高对比交互系统",
+    "rawSample": "帮我把官网首屏改高级一点",
+    "previewOutput": "砍掉 60% 冗余元素 · 强制 WCAG AAA 对比度 · 零孤字换行",
+    "artifact": {
+      "kind": "design-artboard",
+      "swatches": [
+        "#09090B",
+        "#FBBF24",
+        "#F3E2B8",
+        "#C73322"
+      ],
+      "styleTag": "Editorial Bento",
+      "metric": "首屏停留 +2.8×",
+      "canvasHeadline": "别拿人类天花板，限制 AI 上限。",
+      "canvasCta": "一键许愿",
+      "deliverable": "完整色板令牌 + 120fps 首屏代码"
+    },
+    "trustAnchor": "独立 UI 设计师实测 · 45秒出稿 · Claude / Cursor",
+    "fullPrompt": "我要重构产品官网首屏。严禁输出千篇一律的“紫蓝渐变 + 居中三栏功能卡 + 泛泛圆角阴影”这种一眼 AI 生成的模板货：\n1. 先诊断当前页面最显廉价的 3 个结构性缺陷（视觉重心分散、对比度失衡、字号阶梯扁平）。\n2. 输出一套克制的杂志编辑部级设计系统：给出精确色板、字阶比例、留白节奏，以及完整的交互状态机令牌（hover 抬升、active 按压、focus-visible 键盘焦环、::selection 选中高亮，全部满足 WCAG 2.1 AAA ≥ 7:1）。\n3. 严禁出现孤字换行（标题必须 text-wrap: balance，正文 text-wrap: pretty），严禁为了炫技在内容卡片上乱叠高斯模糊。\n4. 直接交付完整可运行的 React + Tailwind 首屏代码，并在末尾附上最容易在浅色/窄屏下翻车的 1 个极端反例及修补方案。\n\n【把你的产品一句话介绍或当前首屏截图/代码粘在这里：】",
+    "roles": [
+      "UI 设计师",
+      "前端开发",
+      "独立开发者"
+    ],
+    "industries": [
+      "SaaS",
+      "AI 产品",
+      "品牌官网"
+    ],
+    "copyCount": 2410
+  },
+  {
+    "id": "tpl-design-poster-cover",
+    "title": "0.8 秒停滑 · 杂志级封面与信息图",
+    "category": "design",
+    "tier": "pro",
+    "oneLiner": "专治封面杂乱点击低 → 输出精确构图网格 + 情绪视觉锚点 + 生图/SVG 双成品",
+    "rawSample": "帮我设计一张高点击封面图",
+    "previewOutput": "黄金三角视觉动线 · 手机缩略图 3 米外一眼可读",
+    "artifact": {
+      "kind": "design-artboard",
+      "swatches": [
+        "#101733",
+        "#E8C678",
+        "#FAF5EB",
+        "#D45824"
+      ],
+      "styleTag": "Swiss Editorial",
+      "metric": "点击率 11.4%",
+      "canvasHeadline": "3 米外一眼看懂的 6 字主钩子",
+      "canvasCta": "黄金动线",
+      "deliverable": "双语生图咒语 + SVG 排版模板"
+    },
+    "trustAnchor": "品牌视觉总监实测 · 1分钟出图 · Nano Banana / Midjourney",
+    "fullPrompt": "我要制作一张在手机信息流里 0.8 秒让人停住拇指的高点击封面/信息图。严禁堆砌花哨特效和满屏小字：\n1. 先按「3 米远缩略图可读测试」锁定唯一视觉主角与 ≤ 8 字反差主标题，砍掉所有超过 3 层的冗余装饰。\n2. 输出 3 套风格截然冲突的构图方案：极简瑞士网格风 / 杂志大字报反差风 / 电影级光影叙事风，写清每套的视线动线（第 0.3 秒看哪、第 0.8 秒看哪）。\n3. 直接给出可直接粘贴进生图模型的英文/中文双语提示词（明确镜头焦段、光影材质、主体留白区比例），并附 1 套可直接渲染的 HTML/SVG 排版模板。\n4. 必须自查手机暗色/浅色双模式下的边缘裁切安全区，确保核心文字 100% 不被平台图标遮挡。\n\n【把你的封面主题和受众写在这里：】",
+    "roles": [
+      "视觉设计师",
+      "自媒体博主",
+      "品牌运营"
+    ],
+    "industries": [
+      "小红书",
+      "YouTube",
+      "消费品牌"
+    ],
+    "copyCount": 1968
+  }
+]

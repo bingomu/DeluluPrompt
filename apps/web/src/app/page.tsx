@@ -1,16 +1,42 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Navbar } from '@/components/Navbar';
 import { HeroPlayground } from '@/components/HeroPlayground';
 import { ProofShowcase } from '@/components/ProofShowcase';
 import { FinalClose } from '@/components/FinalClose';
 import { PricingModal } from '@/components/PricingModal';
+import { EphemeralStash } from '@/components/EphemeralStash';
+import {
+  REALM_STORAGE_KEY,
+  WEB_REALMS,
+  loadStoredRealm,
+  type WebRealmId,
+} from '@/lib/realm';
 
 export default function HomePage() {
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [pricingOpen, setPricingOpen] = useState(false);
+  const [realm, setRealm] = useState<WebRealmId>('cyber');
+
+  useEffect(() => {
+    setRealm(loadStoredRealm());
+  }, []);
+
+  const handleRealmChange = useCallback((next: WebRealmId) => {
+    setRealm(next);
+    try {
+      window.localStorage.setItem(REALM_STORAGE_KEY, next);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const openInstall = useCallback(() => setInstallModalOpen(true), []);
+  const openPricing = useCallback(() => setPricingOpen(true), []);
+  const closePricing = useCallback(() => setPricingOpen(false), []);
 
   // Record landing page visit into commercial funnel telemetry
   useEffect(() => {
@@ -21,18 +47,36 @@ export default function HomePage() {
     }).catch(() => undefined);
   }, []);
 
-  return (
-    <main className="min-h-screen bg-[#09090B]">
-      <Navbar onInstallClick={() => setInstallModalOpen(true)} />
-      <HeroPlayground onInstallClick={() => setInstallModalOpen(true)} />
-      <ProofShowcase />
-      <FinalClose
-        onInstallClick={() => setInstallModalOpen(true)}
-        onPricingClick={() => setPricingOpen(true)}
-      />
-      <PricingModal open={pricingOpen} onClose={() => setPricingOpen(false)} />
+  const isLightRealm = WEB_REALMS[realm].isLight;
 
-      {/* Clean Install Guide Modal (until Chrome Web Store ID is live) */}
+  return (
+    <>
+      <main
+        data-realm={realm}
+        data-realm-light={isLightRealm ? 'true' : undefined}
+        className="realm-page min-h-screen"
+      >
+        <Navbar
+          realm={realm}
+          onRealmChange={handleRealmChange}
+          onInstallClick={openInstall}
+        />
+        <HeroPlayground
+          realm={realm}
+          onInstallClick={openInstall}
+        />
+        <ProofShowcase />
+        <FinalClose
+          onInstallClick={openInstall}
+          onPricingClick={openPricing}
+        />
+        <EphemeralStash />
+      </main>
+
+      {/* Modals live OUTSIDE <main data-realm-light> so they are 100% immune to light-realm overrides */}
+      <PricingModal open={pricingOpen} onClose={closePricing} />
+
+      {/* Clean Install Guide Modal */}
       <AnimatePresence>
         {installModalOpen && (
           <motion.div
@@ -67,27 +111,49 @@ export default function HomePage() {
               </p>
 
               <div className="mt-4 space-y-3">
-                <div className="rounded-2xl border border-amber-400/25 bg-white/[0.03] p-4">
+                {/* Primary Path: macOS Top Scroll Island v2.3.3 */}
+                <div className="rounded-2xl border border-amber-400/30 bg-white/[0.04] p-4">
                   <div className="flex items-center justify-between text-xs font-semibold text-amber-300">
-                    <span>桌面悬浮客户端（推荐 · v1.1.0）</span>
-                    <span className="rounded-full bg-amber-400/15 px-2 py-0.5 text-[10px]">
+                    <span>macOS 顶栏卷轴灵动岛（v2.3.3 · 推荐）</span>
+                    <span className="rounded-full border border-amber-400/35 bg-amber-400/10 px-2 py-0.5 text-[10px]">
                       跨软件通吃
                     </span>
                   </div>
                   <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">
-                    支持在任意客户端、浏览器、编辑器与聊天软件中随时按{' '}
+                    在任意客户端、浏览器、编辑器与微信中随时按{' '}
                     <kbd className="rounded border border-white/15 bg-white/10 px-1.5 py-0.5 font-mono text-[11px] text-zinc-100">
                       ⌥⇧Space
                     </kbd>{' '}
-                    唤起，内置 4 套皮肤与剪贴板自动追踪。
+                    从菜单栏丝滑垂落，内置 4 套皮肤、剪贴板安全防火墙与 7 国语言。
                   </p>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <a
+                      href={
+                        process.env.NEXT_PUBLIC_DESKTOP_DMG_URL ||
+                        'https://github.com/bingomu/DeluluPrompt/releases/latest'
+                      }
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center rounded-xl bg-amber-400 px-4 py-2 text-xs font-bold text-zinc-950 transition hover:bg-amber-300"
+                    >
+                      下载 macOS 安装包 (.dmg)
+                    </a>
+                    <Link
+                      href="/library"
+                      onClick={() => setInstallModalOpen(false)}
+                      className="inline-flex items-center justify-center rounded-xl border border-white/15 bg-white/[0.05] px-3.5 py-2 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
+                    >
+                      免安装 · 先逛许愿典籍库 →
+                    </Link>
+                  </div>
                 </div>
 
-                <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-4">
-                  <div className="flex items-center justify-between text-xs font-semibold text-zinc-100">
-                    <span>浏览器插件（Chrome / Edge / Arc · v0.8.3）</span>
-                  </div>
-                  <ol className="mt-2 space-y-1.5 text-xs leading-relaxed text-zinc-400">
+                {/* Secondary Path: Chrome Extension (Geek collapsible so小白 never hits "Developer Mode" wall) */}
+                <details className="rounded-2xl border border-white/10 bg-white/[0.025] p-4">
+                  <summary className="cursor-pointer list-none text-xs font-semibold text-zinc-200">
+                    浏览器插件（Chrome / Edge / Arc · v0.8.3）· 点此展开安装步骤 ▾
+                  </summary>
+                  <ol className="mt-2.5 space-y-1.5 text-xs leading-relaxed text-zinc-400">
                     <li>1. 打开浏览器的扩展管理页并开启右上角「开发者模式」。</li>
                     <li>
                       2. 点击「加载已解压的扩展程序」，选择已构建好的{' '}
@@ -101,12 +167,12 @@ export default function HomePage() {
                       或点右下角悬浮球即刻使用。
                     </li>
                   </ol>
-                </div>
+                </details>
               </div>
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
-    </main>
+    </>
   );
 }

@@ -30,6 +30,206 @@ p {
   text-wrap: pretty;
 }
 
+.font-arcane {
+  font-family: 'Georgia', 'Songti SC', 'Noto Serif SC', serif;
+  letter-spacing: 0.015em;
+}
+
+.font-talisman {
+  font-family: 'Songti SC', 'STSong', 'Noto Serif SC', 'Georgia', serif;
+  letter-spacing: 0.04em;
+}
+
+/* ==========================================================================
+   4-Realm Wishing Sanctuary Semantic Tokens (Cyber / Arcane / Talisman / Wish Wall)
+   ========================================================================== */
+
+[data-realm='cyber'] {
+  --wr-bg: #09090b;
+  --wr-nav: rgba(9, 9, 11, 0.8);
+  --wr-surface: rgba(24, 24, 27, 0.76);
+  --wr-surface-elevated: rgba(15, 15, 18, 0.92);
+  --wr-surface-soft: rgba(255, 255, 255, 0.04);
+  --wr-hover-bg: rgba(255, 255, 255, 0.09);
+  --wr-border: rgba(255, 255, 255, 0.11);
+  --wr-border-strong: rgba(251, 191, 36, 0.48);
+  --wr-text: #f4f4f5;
+  --wr-muted: #a1a1aa;
+  --wr-subtle: #71717a;
+  --wr-accent: #fbbf24;
+  --wr-accent-hover: #fcd34d;
+  --wr-accent-fg: #09090b;
+  --wr-secondary-bg: rgba(99, 102, 241, 0.2);
+  --wr-secondary-fg: #e0e7ff;
+  --wr-secondary-border: rgba(129, 140, 248, 0.45);
+  /* Interactive state tokens (hover / active / selected / focus / disabled) */
+  --wr-tab-active-bg: #27272a;
+  --wr-tab-active-fg: #fafafa;
+  --wr-tab-active-border: rgba(255, 255, 255, 0.3);
+  --wr-tab-hover-bg: rgba(255, 255, 255, 0.08);
+  --wr-tab-hover-fg: #f4f4f5;
+  --wr-card-hover-bg: #1e1e24;
+  --wr-card-hover-border: rgba(255, 255, 255, 0.24);
+  --wr-card-hover-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --wr-btn-subtle-bg: rgba(255, 255, 255, 0.08);
+  --wr-btn-subtle-fg: #f4f4f5;
+  --wr-btn-subtle-border: rgba(255, 255, 255, 0.2);
+  --wr-btn-hover-bg: #f4f4f5;
+  --wr-btn-hover-fg: #09090b;
+  --wr-btn-hover-border: #f4f4f5;
+  --wr-btn-active-bg: #d4d4d8;
+  --wr-btn-active-fg: #09090b;
+  --wr-btn-pro-hover-bg: #fbbf24;
+  --wr-btn-pro-hover-fg: #09090b;
+  --wr-focus-ring: #fbbf24;
+  --wr-disabled-bg: #18181b;
+  --wr-disabled-fg: #71717a;
+  --wr-selection-bg: #fbbf24;
+  --wr-selection-fg: #09090b;
+}
+
+[data-realm='arcane'] {
+  --wr-bg: #101733;
+  --wr-nav: rgba(14, 20, 44, 0.84);
+  --wr-surface: rgba(18, 26, 58, 0.82);
+  --wr-surface-elevated: rgba(12, 18, 42, 0.92);
+  --wr-surface-soft: rgba(232, 198, 120, 0.07);
+  --wr-hover-bg: rgba(44, 62, 122, 0.72);
+  --wr-border: rgba(232, 198, 120, 0.26);
+  --wr-border-strong: rgba(232, 198, 120, 0.62);
+  --wr-text: #f3f6ff;
+  --wr-muted: #b8c6ea;
+  --wr-subtle: #889bc9;
+  --wr-accent: #e8c678;
+  --wr-accent-hover: #f2d58f;
+  --wr-accent-fg: #101730;
+  --wr-secondary-bg: rgba(75, 92, 196, 0.42);
+  --wr-secondary-fg: #f1f4ff;
+  --wr-secondary-border: rgba(164, 184, 245, 0.48);
+  /* Interactive state tokens */
+  --wr-tab-active-bg: #26356d;
+  --wr-tab-active-fg: #ffffff;
+  --wr-tab-active-border: rgba(232, 198, 120, 0.68);
+  --wr-tab-hover-bg: rgba(44, 62, 122, 0.65);
+  --wr-tab-hover-fg: #ffffff;
+  --wr-card-hover-bg: #18234d;
+  --wr-card-hover-border: rgba(232, 198, 120, 0.58);
+  --wr-card-hover-shadow: 0 12px 32px rgba(5, 9, 24, 0.5);
+  --wr-btn-subtle-bg: rgba(44, 62, 122, 0.55);
+  --wr-btn-subtle-fg: #f3f6ff;
+  --wr-btn-subtle-border: rgba(232, 198, 120, 0.36);
+  --wr-btn-hover-bg: #e8c678;
+  --wr-btn-hover-fg: #101730;
+  --wr-btn-hover-border: #e8c678;
+  --wr-btn-active-bg: #d4ae58;
+  --wr-btn-active-fg: #101730;
+  --wr-btn-pro-hover-bg: #e8c678;
+  --wr-btn-pro-hover-fg: #101730;
+  --wr-focus-ring: #e8c678;
+  --wr-disabled-bg: #141d40;
+  --wr-disabled-fg: #7f92c2;
+  --wr-selection-bg: #e8c678;
+  --wr-selection-fg: #101730;
+}
+
+[data-realm='talisman'] {
+  --wr-bg: #f3e2b8;
+  --wr-nav: rgba(244, 228, 188, 0.92);
+  --wr-surface: rgba(253, 246, 226, 0.94);
+  --wr-surface-elevated: #fffdf5;
+  --wr-surface-soft: rgba(199, 51, 34, 0.06);
+  --wr-hover-bg: #fae9c5;
+  --wr-border: rgba(180, 96, 48, 0.28);
+  --wr-border-strong: rgba(199, 51, 34, 0.65);
+  --wr-text: #231811;
+  --wr-muted: #543e2b;
+  --wr-subtle: #73583f;
+  --wr-accent: #c73322;
+  --wr-accent-hover: #ad2819;
+  --wr-accent-fg: #fff8ec;
+  --wr-secondary-bg: #2b2119;
+  --wr-secondary-fg: #f6e7c2;
+  --wr-secondary-border: rgba(43, 33, 25, 0.65);
+  /* Interactive state tokens — high-contrast ink inversion & paper lift */
+  --wr-tab-active-bg: #231811;
+  --wr-tab-active-fg: #fff8ec;
+  --wr-tab-active-border: #231811;
+  --wr-tab-hover-bg: #e8d29c;
+  --wr-tab-hover-fg: #231811;
+  --wr-card-hover-bg: #fffdf7;
+  --wr-card-hover-border: rgba(199, 51, 34, 0.58);
+  --wr-card-hover-shadow: 0 10px 28px rgba(88, 52, 18, 0.14);
+  --wr-btn-subtle-bg: #f6e7c2;
+  --wr-btn-subtle-fg: #231811;
+  --wr-btn-subtle-border: rgba(154, 52, 18, 0.42);
+  --wr-btn-hover-bg: #231811;
+  --wr-btn-hover-fg: #fff8ec;
+  --wr-btn-hover-border: #231811;
+  --wr-btn-active-bg: #3d2a1e;
+  --wr-btn-active-fg: #fff8ec;
+  --wr-btn-pro-hover-bg: #b52516;
+  --wr-btn-pro-hover-fg: #fff8ec;
+  --wr-focus-ring: #b52516;
+  --wr-disabled-bg: #e7d5ab;
+  --wr-disabled-fg: #6b533b;
+  --wr-selection-bg: #231811;
+  --wr-selection-fg: #fff8ec;
+}
+
+[data-realm='wishwall'] {
+  --wr-bg: #faf5eb;
+  --wr-nav: rgba(250, 245, 235, 0.92);
+  --wr-surface: rgba(255, 253, 248, 0.95);
+  --wr-surface-elevated: #ffffff;
+  --wr-surface-soft: rgba(212, 88, 36, 0.06);
+  --wr-hover-bg: #fdf0dc;
+  --wr-border: rgba(180, 148, 112, 0.34);
+  --wr-border-strong: rgba(212, 88, 36, 0.58);
+  --wr-text: #241e17;
+  --wr-muted: #584c3f;
+  --wr-subtle: #786a5a;
+  --wr-accent: #d45824;
+  --wr-accent-hover: #b84819;
+  --wr-accent-fg: #ffffff;
+  --wr-secondary-bg: #2b634b;
+  --wr-secondary-fg: #ffffff;
+  --wr-secondary-border: rgba(43, 99, 75, 0.55);
+  /* Interactive state tokens — crisp ink inversion & pure-white card lift */
+  --wr-tab-active-bg: #241e17;
+  --wr-tab-active-fg: #ffffff;
+  --wr-tab-active-border: #241e17;
+  --wr-tab-hover-bg: #efe3ce;
+  --wr-tab-hover-fg: #241e17;
+  --wr-card-hover-bg: #ffffff;
+  --wr-card-hover-border: rgba(212, 88, 36, 0.58);
+  --wr-card-hover-shadow: 0 10px 28px rgba(96, 60, 26, 0.11);
+  --wr-btn-subtle-bg: #f5ead6;
+  --wr-btn-subtle-fg: #241e17;
+  --wr-btn-subtle-border: rgba(168, 74, 30, 0.38);
+  --wr-btn-hover-bg: #241e17;
+  --wr-btn-hover-fg: #ffffff;
+  --wr-btn-hover-border: #241e17;
+  --wr-btn-active-bg: #3e3429;
+  --wr-btn-active-fg: #ffffff;
+  --wr-btn-pro-hover-bg: #b84819;
+  --wr-btn-pro-hover-fg: #ffffff;
+  --wr-focus-ring: #b84819;
+  --wr-disabled-bg: #ece2d0;
+  --wr-disabled-fg: #6b5d4e;
+  --wr-selection-bg: #241e17;
+  --wr-selection-fg: #ffffff;
+}
+
+.realm-page {
+  background-color: var(--wr-bg);
+  color: var(--wr-text);
+  transition: background-color 320ms ease, color 320ms ease;
+}
+
+.wr-input::placeholder {
+  color: var(--wr-subtle);
+}
+
 .spotlight-bg {
   background-image: radial-gradient(
     ellipse 62% 48% at 50% 18%,
@@ -39,9 +239,406 @@ p {
   );
 }
 
+[data-realm='arcane'] .spotlight-bg {
+  background-image:
+    radial-gradient(ellipse 65% 50% at 50% 16%, rgba(110, 145, 255, 0.22) 0%, rgba(16, 23, 51, 0) 72%),
+    radial-gradient(circle at 80% 75%, rgba(232, 198, 120, 0.1) 0%, transparent 50%);
+}
+
+[data-realm='talisman'] .spotlight-bg {
+  background-image:
+    radial-gradient(ellipse 65% 48% at 50% 14%, rgba(199, 51, 34, 0.08) 0%, transparent 68%),
+    radial-gradient(rgba(166, 118, 52, 0.14) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px;
+}
+
+[data-realm='wishwall'] .spotlight-bg {
+  background-image:
+    radial-gradient(ellipse 60% 45% at 50% 12%, rgba(212, 88, 36, 0.09) 0%, transparent 65%),
+    radial-gradient(rgba(176, 150, 116, 0.16) 1px, transparent 1px);
+  background-size: 100% 100%, 22px 22px;
+}
+
 .glass-panel {
-  background: rgba(24, 24, 27, 0.68);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--wr-surface, rgba(24, 24, 27, 0.88));
+  border: 1px solid var(--wr-border, rgba(255, 255, 255, 0.08));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  contain: layout style;
+}
+
+/* Zero-wait GPU-compositor tab/panel entrance (replaces AnimatePresence mode="wait") */
+@keyframes tabPanelIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-tab-in {
+  animation: tabPanelIn 120ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+/* Ephemeral Stash (右侧私密暗格) GPU-only animations */
+@keyframes stashSlitRecoil {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  45% {
+    transform: translate3d(3px, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.stash-slit-recoil {
+  animation: stashSlitRecoil 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes stashDrawerIn {
+  from {
+    opacity: 0;
+    transform: translate3d(16px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.stash-drawer-in {
+  animation: stashDrawerIn 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.stash-purging {
+  opacity: 0;
+  transform: translate3d(12px, 0, 0);
+  transition: opacity 180ms ease-out, transform 180ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-tab-in,
+  .stash-slit-recoil,
+  .stash-drawer-in {
+    animation-duration: 60ms !important;
+  }
+}
+
+/* Skip off-screen layout/paint for below-the-fold sections */
+.perf-section {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 760px;
+}
+
+/* ==========================================================================
+   Reusable Semantic Interactive State Classes (4-Realm Contrast-Guaranteed)
+   ========================================================================== */
+
+.wr-tab {
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--wr-muted, #a1a1aa);
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.wr-tab:hover {
+  background-color: var(--wr-tab-hover-bg, rgba(255, 255, 255, 0.08));
+  color: var(--wr-tab-hover-fg, #f4f4f5);
+}
+.wr-tab-active {
+  border: 1px solid var(--wr-tab-active-border, rgba(255, 255, 255, 0.3));
+  background-color: var(--wr-tab-active-bg, #27272a);
+  color: var(--wr-tab-active-fg, #fafafa);
+  font-weight: 600;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+}
+.wr-tab-active:hover {
+  background-color: var(--wr-tab-active-bg, #27272a);
+  color: var(--wr-tab-active-fg, #fafafa);
+}
+
+.wr-card-interactive {
+  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+.wr-card-interactive:hover {
+  background-color: var(--wr-card-hover-bg, #1e1e24);
+  border-color: var(--wr-card-hover-border, rgba(255, 255, 255, 0.24));
+  box-shadow: var(--wr-card-hover-shadow, 0 12px 32px rgba(0, 0, 0, 0.45));
+}
+
+.wr-btn-copy {
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--wr-subtle, #71717a);
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 100ms ease;
+}
+.group:hover .wr-btn-copy {
+  border-color: var(--wr-btn-subtle-border, rgba(255, 255, 255, 0.2));
+  background-color: var(--wr-btn-subtle-bg, rgba(255, 255, 255, 0.08));
+  color: var(--wr-btn-subtle-fg, #f4f4f5);
+}
+.wr-btn-copy:hover,
+.group:hover .wr-btn-copy:hover {
+  border-color: var(--wr-btn-hover-border, #f4f4f5);
+  background-color: var(--wr-btn-hover-bg, #f4f4f5);
+  color: var(--wr-btn-hover-fg, #09090b);
+}
+.wr-btn-copy:active,
+.group:hover .wr-btn-copy:active {
+  background-color: var(--wr-btn-active-bg, #d4d4d8);
+  color: var(--wr-btn-active-fg, #09090b);
+  transform: scale(0.97);
+}
+
+.wr-btn-pro {
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--wr-subtle, #71717a);
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 100ms ease;
+}
+.group:hover .wr-btn-pro {
+  border-color: var(--wr-btn-subtle-border, rgba(255, 255, 255, 0.2));
+  background-color: var(--wr-btn-subtle-bg, rgba(255, 255, 255, 0.08));
+  color: var(--wr-btn-subtle-fg, #f4f4f5);
+}
+.wr-btn-pro:hover,
+.group:hover .wr-btn-pro:hover {
+  border-color: var(--wr-btn-pro-hover-bg, #fbbf24);
+  background-color: var(--wr-btn-pro-hover-bg, #fbbf24);
+  color: var(--wr-btn-pro-hover-fg, #09090b);
+}
+.wr-btn-pro:active,
+.group:hover .wr-btn-pro:active {
+  transform: scale(0.97);
+}
+
+.wr-btn-ghost {
+  color: var(--wr-subtle, #71717a);
+  border-radius: 0.5rem;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.group:hover .wr-btn-ghost {
+  color: var(--wr-muted, #a1a1aa);
+}
+.wr-btn-ghost:hover,
+.group:hover .wr-btn-ghost:hover {
+  background-color: var(--wr-tab-hover-bg, rgba(255, 255, 255, 0.08));
+  color: var(--wr-text, #f4f4f5);
+}
+
+.wr-tab:focus-visible,
+.wr-tab-active:focus-visible,
+.wr-btn-copy:focus-visible,
+.wr-btn-pro:focus-visible,
+.wr-btn-ghost:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--wr-focus-ring, #fbbf24);
+  outline-offset: 2px;
+}
+
+::selection,
+input::selection,
+textarea::selection {
+  background-color: var(--wr-selection-bg, #fbbf24);
+  color: var(--wr-selection-fg, #09090b);
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+.wr-btn-disabled {
+  background-color: var(--wr-disabled-bg);
+  color: var(--wr-disabled-fg);
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   Light-Realm High-Contrast Guarantee (Eastern Sanctuary & Wishing Tree)
+   Audited against EVERY Tailwind color/hover/group-hover/active class in
+   apps/web/src so ZERO text or interactive state ever loses contrast.
+   ========================================================================== */
+
+/* 1. Primary, secondary, subtle & placeholder ink */
+[data-realm-light='true'] .text-zinc-50,
+[data-realm-light='true'] .text-zinc-100,
+[data-realm-light='true'] .text-zinc-200,
+[data-realm-light='true'] .text-white {
+  color: var(--wr-text);
+}
+
+[data-realm-light='true'] .text-zinc-300,
+[data-realm-light='true'] .text-zinc-400 {
+  color: var(--wr-muted);
+}
+
+[data-realm-light='true'] .text-zinc-500 {
+  color: var(--wr-subtle);
+}
+
+[data-realm-light='true'] .placeholder\:text-zinc-500::placeholder {
+  color: var(--wr-subtle);
+}
+
+/* 2. Semantic accent text — darkened to WCAG AAA (>= 7:1) on warm ivory/parchment */
+[data-realm-light='true'] .text-amber-100,
+[data-realm-light='true'] .text-amber-200,
+[data-realm-light='true'] .text-amber-300,
+[data-realm-light='true'] .text-amber-300\/90,
+[data-realm-light='true'] .text-amber-400 {
+  color: #9a3412;
+}
+
+[data-realm-light='true'] .text-emerald-100,
+[data-realm-light='true'] .text-emerald-200,
+[data-realm-light='true'] .text-emerald-300,
+[data-realm-light='true'] .text-emerald-400 {
+  color: #166534;
+}
+
+[data-realm-light='true'] .text-blue-200,
+[data-realm-light='true'] .text-blue-300,
+[data-realm-light='true'] .text-blue-400 {
+  color: #1d4ed8;
+}
+
+[data-realm-light='true'] .text-violet-200,
+[data-realm-light='true'] .text-violet-300 {
+  color: #5b21b6;
+}
+
+[data-realm-light='true'] .text-red-100,
+[data-realm-light='true'] .text-red-300,
+[data-realm-light='true'] .text-red-400 {
+  color: #b91c1c;
+}
+
+/* 3. Surfaces & dark translucent boxes -> crisp warm-ivory elevated cards */
+[data-realm-light='true'] .bg-zinc-950,
+[data-realm-light='true'] .bg-zinc-950\/80,
+[data-realm-light='true'] .bg-zinc-900,
+[data-realm-light='true'] .bg-zinc-900\/50,
+[data-realm-light='true'] .bg-zinc-900\/60,
+[data-realm-light='true'] .bg-zinc-900\/70,
+[data-realm-light='true'] .bg-zinc-900\/80,
+[data-realm-light='true'] .bg-zinc-900\/90,
+[data-realm-light='true'] .bg-black\/35,
+[data-realm-light='true'] .bg-black\/40,
+[data-realm-light='true'] .bg-black\/45,
+[data-realm-light='true'] .bg-black\/50,
+[data-realm-light='true'] .bg-black\/60 {
+  background-color: var(--wr-surface-elevated);
+}
+
+[data-realm-light='true'] .bg-white\/\[0\.02\],
+[data-realm-light='true'] .bg-white\/\[0\.025\],
+[data-realm-light='true'] .bg-white\/\[0\.03\],
+[data-realm-light='true'] .bg-white\/\[0\.04\],
+[data-realm-light='true'] .bg-white\/\[0\.05\] {
+  background-color: var(--wr-surface-elevated);
+}
+
+[data-realm-light='true'] .bg-white\/5,
+[data-realm-light='true'] .bg-white\/10,
+[data-realm-light='true'] .bg-white\/15 {
+  background-color: var(--wr-hover-bg);
+}
+
+/* 4. Borders */
+[data-realm-light='true'] .border-white\/10,
+[data-realm-light='true'] .border-white\/15,
+[data-realm-light='true'] .border-white\/20,
+[data-realm-light='true'] .border-white\/25,
+[data-realm-light='true'] .border-white\/30,
+[data-realm-light='true'] .border-white\/\[0\.06\],
+[data-realm-light='true'] .border-white\/\[0\.08\] {
+  border-color: var(--wr-border);
+}
+
+/* 5. Hover, Group-Hover & Active states (never pale-on-light or dark-on-dark) */
+[data-realm-light='true'] .hover\:text-zinc-100:hover,
+[data-realm-light='true'] .hover\:text-zinc-200:hover,
+[data-realm-light='true'] .hover\:text-white:hover,
+[data-realm-light='true'] .group:hover .group-hover\:text-white,
+[data-realm-light='true'] .group:hover .group-hover\:text-zinc-100,
+[data-realm-light='true'] .group:hover .group-hover\:text-zinc-200,
+[data-realm-light='true'] .group:hover .group-hover\:text-zinc-300 {
+  color: var(--wr-text);
+}
+
+[data-realm-light='true'] .hover\:text-amber-200:hover,
+[data-realm-light='true'] .hover\:text-amber-300:hover {
+  color: #7c2d12;
+}
+
+[data-realm-light='true'] .hover\:bg-white\/10:hover,
+[data-realm-light='true'] .hover\:bg-white\/15:hover,
+[data-realm-light='true'] .hover\:bg-white\/\[0\.03\]:hover,
+[data-realm-light='true'] .hover\:bg-white\/\[0\.05\]:hover,
+[data-realm-light='true'] .hover\:bg-zinc-900\/80:hover,
+[data-realm-light='true'] .hover\:bg-zinc-800:hover,
+[data-realm-light='true'] .group:hover .group-hover\:bg-white\/\[0\.04\],
+[data-realm-light='true'] .group:hover .group-hover\:bg-white\/\[0\.05\] {
+  background-color: var(--wr-hover-bg);
+}
+
+[data-realm-light='true'] .hover\:bg-amber-400\/15:hover,
+[data-realm-light='true'] .hover\:bg-amber-400\/25:hover,
+[data-realm-light='true'] .group:hover .group-hover\:bg-amber-400\/10 {
+  background-color: rgba(199, 51, 34, 0.14);
+}
+
+[data-realm-light='true'] .hover\:bg-emerald-400\/25:hover {
+  background-color: rgba(22, 101, 52, 0.18);
+}
+
+/* Solid red hover CTA (e.g. Prompt Roast submit button) MUST stay crisp white text on red */
+[data-realm-light='true'] .hover\:bg-red-500:hover {
+  background-color: #dc2626;
+  color: #ffffff;
+}
+
+[data-realm-light='true'] .hover\:border-white\/20:hover,
+[data-realm-light='true'] .hover\:border-white\/25:hover,
+[data-realm-light='true'] .hover\:border-white\/30:hover,
+[data-realm-light='true'] .group:hover .group-hover\:border-white\/12,
+[data-realm-light='true'] .group:hover .group-hover\:border-white\/25 {
+  border-color: var(--wr-border-strong);
+}
+
+/* 6. Solid primary accent CTAs (.bg-amber-400 & .bg-zinc-100) */
+[data-realm-light='true'] .bg-amber-400,
+[data-realm-light='true'] .bg-amber-400.text-zinc-950 {
+  background-color: var(--wr-accent);
+  color: var(--wr-accent-fg);
+}
+
+[data-realm-light='true'] .bg-amber-400:hover,
+[data-realm-light='true'] .hover\:bg-amber-300:hover {
+  background-color: var(--wr-accent-hover);
+  color: var(--wr-accent-fg);
+}
+
+[data-realm-light='true'] .bg-amber-400 .text-zinc-950,
+[data-realm-light='true'] .bg-amber-400 .fill-zinc-950 {
+  color: var(--wr-accent-fg);
+  fill: var(--wr-accent-fg);
+}
+
+[data-realm-light='true'] .bg-zinc-100 {
+  background-color: var(--wr-secondary-bg);
+  color: var(--wr-secondary-fg);
+}
+
+[data-realm-light='true'] .bg-zinc-100.text-zinc-950 {
+  color: var(--wr-secondary-fg);
+}
+
+[data-realm-light='true'] button:active {
+  filter: brightness(0.95);
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
-import { AnimatePresence, motion, useMotionValue, useSpring } from 'framer-motion';
+import { motion, useMotionValue, useSpring } from 'framer-motion';
 import { Flame, Lock, ShieldCheck, Sparkles, Zap } from 'lucide-react';
 
 interface PlatformSpec {
@@ -85,14 +85,12 @@ const PLATFORMS: PlatformSpec[] = [
   },
 ];
 
-const SPRING = { type: 'spring' as const, stiffness: 400, damping: 30 };
-
 interface FinalCloseProps {
   onInstallClick: () => void;
   onPricingClick?: () => void;
 }
 
-export const FinalClose: React.FC<FinalCloseProps> = ({
+export const FinalClose: React.FC<FinalCloseProps> = React.memo(({
   onInstallClick,
   onPricingClick,
 }) => {
@@ -127,11 +125,13 @@ export const FinalClose: React.FC<FinalCloseProps> = ({
   };
 
   return (
-    <section className="relative flex min-h-screen flex-col justify-between overflow-hidden px-5 pt-24 pb-10">
-      {/* Dynamic platform-tinted ambient horizon glow */}
+    <section className="perf-section relative flex min-h-screen flex-col justify-between overflow-hidden px-5 pt-24 pb-10">
+      {/* Dynamic platform-tinted ambient horizon glow (zero-blur radial gradient) */}
       <div
-        className="pointer-events-none absolute inset-x-0 top-1/2 -z-10 mx-auto h-[420px] w-[760px] -translate-y-1/2 rounded-full blur-[120px] transition-colors duration-700"
-        style={{ background: current.glow }}
+        className="pointer-events-none absolute inset-x-0 top-1/2 -z-10 mx-auto h-[460px] w-[780px] -translate-y-1/2 rounded-full opacity-90 transition-opacity duration-300"
+        style={{
+          background: `radial-gradient(ellipse at center, ${current.glow} 0%, transparent 70%)`,
+        }}
       />
 
       {/* Main Finale Stage */}
@@ -152,10 +152,8 @@ export const FinalClose: React.FC<FinalCloseProps> = ({
                 key={p.id}
                 type="button"
                 onClick={() => handleSelectPlatform(idx)}
-                className={`relative rounded-full border px-4 py-1.5 text-xs font-medium transition ${
-                  active
-                    ? 'border-white/30 bg-white/10 text-white shadow-lg'
-                    : 'border-white/10 bg-white/[0.02] text-zinc-400 hover:border-white/20 hover:text-zinc-200'
+                className={`relative rounded-full px-4 py-1.5 text-xs font-medium ${
+                  active ? 'wr-tab-active' : 'wr-tab'
                 }`}
               >
                 <span
@@ -194,36 +192,30 @@ export const FinalClose: React.FC<FinalCloseProps> = ({
 
             {/* Simulated AI chat input + live risk thermometer + trigger */}
             <div className="p-5">
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={`${current.id}-${injected}`}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={SPRING}
-                  className="min-h-[64px] text-sm leading-relaxed"
-                >
-                  {injected ? (
-                    <div className="space-y-1.5 text-xs sm:text-sm">
-                      <span className="mr-1.5 rounded bg-amber-400/15 px-1.5 py-0.5 font-semibold text-amber-300">
-                        100× 目标
-                      </span>
-                      <span className="mr-1.5 rounded bg-blue-400/15 px-1.5 py-0.5 font-semibold text-blue-300">
-                        不可逾越底线
-                      </span>
-                      <span className="rounded bg-emerald-400/15 px-1.5 py-0.5 font-semibold text-emerald-300">
-                        实证对比表
-                      </span>
-                      <p className="pt-1 text-zinc-200">
-                        已按「{current.trackLabel}」重构「{current.samplePrompt}
-                        」，AI 敷衍风险已锁死在 {current.riskAfter}%。
-                      </p>
-                    </div>
-                  ) : (
-                    <p className="text-zinc-300">“{current.samplePrompt}”</p>
-                  )}
-                </motion.div>
-              </AnimatePresence>
+              <div
+                key={`${current.id}-${injected}`}
+                className="animate-tab-in min-h-[64px] text-sm leading-relaxed"
+              >
+                {injected ? (
+                  <div className="space-y-1.5 text-xs sm:text-sm">
+                    <span className="mr-1.5 rounded bg-amber-400/15 px-1.5 py-0.5 font-semibold text-amber-300">
+                      100× 目标
+                    </span>
+                    <span className="mr-1.5 rounded bg-blue-400/15 px-1.5 py-0.5 font-semibold text-blue-300">
+                      不可逾越底线
+                    </span>
+                    <span className="rounded bg-emerald-400/15 px-1.5 py-0.5 font-semibold text-emerald-300">
+                      实证对比表
+                    </span>
+                    <p className="pt-1 text-zinc-200">
+                      已按「{current.trackLabel}」重构「{current.samplePrompt}
+                      」，AI 敷衍风险已锁死在 {current.riskAfter}%。
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-zinc-300">“{current.samplePrompt}”</p>
+                )}
+              </div>
 
               {/* Bottom bar inside simulated input */}
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-3">
@@ -365,4 +357,5 @@ export const FinalClose: React.FC<FinalCloseProps> = ({
       </footer>
     </section>
   );
-};
+});
+FinalClose.displayName = 'FinalClose';

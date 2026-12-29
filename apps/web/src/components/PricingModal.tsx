@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, KeyRound, Sparkles, Zap } from 'lucide-react';
+import { saveWebLicense } from '@/lib/webLicense';
 
 interface PricingModalProps {
   open: boolean;
@@ -20,6 +21,62 @@ export const PricingModal: React.FC<PricingModalProps> = ({
   const [recoverEmail, setRecoverEmail] = useState('');
   const [recoverMsg, setRecoverMsg] = useState<string | null>(null);
   const [showRecover, setShowRecover] = useState(false);
+  const [activateKey, setActivateKey] = useState('');
+  const [activating, setActivating] = useState(false);
+  const [activateMsg, setActivateMsg] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+
+  const handleActivateKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = activateKey.trim();
+    if (!trimmed) return;
+    setActivating(true);
+    setActivateMsg(null);
+    try {
+      const res = await fetch('/api/billing/activate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          licenseKey: trimmed,
+          deviceId: 'web-browser-vault',
+        }),
+      });
+      const data = (await res.json()) as {
+        valid?: boolean;
+        plan?: 'pro' | 'geek';
+        reason?: string;
+      };
+      if (res.ok && data.valid && (data.plan === 'pro' || data.plan === 'geek')) {
+        const masked =
+          trimmed.length > 10
+            ? `${trimmed.slice(0, 8)}****${trimmed.slice(-4)}`
+            : 'DLP-****';
+        saveWebLicense({
+          active: true,
+          plan: data.plan,
+          maskedKey: masked,
+          activatedAt: Date.now(),
+        });
+        setActivateMsg({
+          ok: true,
+          text: `🎉 ${data.plan.toUpperCase()} 激活成功！全库 Pro 典籍已全部解锁，现在即可直接复制。`,
+        });
+        setActivateKey('');
+        window.setTimeout(() => onClose(), 1200);
+      } else {
+        setActivateMsg({
+          ok: false,
+          text: data.reason || '激活码无效或格式不正确，请核对后重试。',
+        });
+      }
+    } catch {
+      setActivateMsg({ ok: false, text: '网络请求失败，请稍后重试。' });
+    } finally {
+      setActivating(false);
+    }
+  };
 
   const handleCheckout = async (plan: 'pro' | 'geek') => {
     setLoadingPlan(plan);
@@ -262,15 +319,47 @@ export const PricingModal: React.FC<PricingModalProps> = ({
               </div>
             </div>
 
-            {/* Self-Service Email Recovery */}
-            <div className="mt-5 border-t border-white/10 pt-4">
+            {/* Instant License Key Activation + Email Recovery */}
+            <div className="mt-5 space-y-3 border-t border-white/10 pt-4">
+              <form
+                onSubmit={(e) => void handleActivateKey(e)}
+                className="flex flex-wrap items-center gap-2"
+              >
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300">
+                  <KeyRound className="h-3.5 w-3.5 text-amber-300" />
+                  <span>已有激活码？</span>
+                </span>
+                <input
+                  type="password"
+                  value={activateKey}
+                  onChange={(e) => setActivateKey(e.target.value)}
+                  placeholder="粘贴 DLP-PRO-... 或 DLP-GEEK-... 解锁全库"
+                  className="min-w-[220px] flex-1 rounded-xl border border-white/15 bg-black/40 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-amber-400/60"
+                />
+                <button
+                  type="submit"
+                  disabled={activating || !activateKey.trim()}
+                  className="rounded-xl bg-zinc-100 px-3.5 py-1.5 text-xs font-bold text-zinc-950 transition hover:bg-white disabled:opacity-50"
+                >
+                  {activating ? '验证中...' : '激活全库'}
+                </button>
+              </form>
+              {activateMsg && (
+                <div
+                  className={`text-xs ${
+                    activateMsg.ok ? 'text-emerald-300' : 'text-red-300'
+                  }`}
+                >
+                  {activateMsg.text}
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={() => setShowRecover((v) => !v)}
                 className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-zinc-200"
               >
-                <KeyRound className="h-3.5 w-3.5" />
-                <span>已购买过？凭付款邮箱自助找回 License Key</span>
+                <span>忘记激活码？凭付款邮箱自助找回</span>
               </button>
 
               {showRecover && (

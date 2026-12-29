@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import { Camera, Flame } from 'lucide-react';
 import {
   BENCHMARK_CASES,
@@ -16,7 +15,9 @@ import {
   type PromptRoastResult,
 } from '@deluluprompt/core';
 
-const SPRING = { type: 'spring' as const, stiffness: 400, damping: 30 };
+function playSoundAsync(kind: Parameters<typeof playDeluluSound>[0]) {
+  window.setTimeout(() => playDeluluSound(kind, true), 0);
+}
 
 type TabId = 'benchmark' | 'slider' | 'jargon' | 'roast';
 
@@ -40,7 +41,7 @@ const ROAST_SAMPLES = [
   '帮我写个吸引人的小红书文案',
 ];
 
-export const ProofShowcase: React.FC = () => {
+export const ProofShowcase: React.FC = React.memo(() => {
   const [activeTab, setActiveTab] = useState<TabId>('benchmark');
 
   // Tab 1 state: interactive drag slider
@@ -53,70 +54,81 @@ export const ProofShowcase: React.FC = () => {
   // Tab 3 state: clickable jargon cards
   const [pickedTerms, setPickedTerms] = useState<string[]>(['乐观 UI']);
 
-  // Tab 4 state: Prompt Roast diagnostic toy
+  // Tab 4 state: Prompt Roast diagnostic toy (lazy-computed only when Roast tab is opened)
   const [roastInput, setRoastInput] = useState(ROAST_SAMPLES[0]);
-  const [roastResult, setRoastResult] = useState<PromptRoastResult>(() =>
-    roastPrompt(ROAST_SAMPLES[0])
-  );
+  const [roastResult, setRoastResult] = useState<PromptRoastResult | null>(null);
   const [roastSaved, setRoastSaved] = useState(false);
 
   const bench = BENCHMARK_CASES[caseIdx];
 
   const sliderPreview = useMemo(
     () =>
-      rewriteLocally({
-        input: '帮我优化一下这段核心代码',
-        level: demoLevel,
-        capsule: 'perf100x',
-      }),
-    [demoLevel]
+      activeTab === 'slider'
+        ? rewriteLocally({
+            input: '帮我优化一下这段核心代码',
+            level: demoLevel,
+            capsule: 'perf100x',
+          })
+        : null,
+    [activeTab, demoLevel]
   );
 
   const jargonShowcaseCards = useMemo(() => JARGON_CARDS.slice(0, 6), []);
 
   const jargonPreview = useMemo(
     () =>
-      rewriteLocally({
-        input: '这个交互感觉不够丝滑，帮我改高级一点',
-        level: 'potato',
-        jargonTerms: pickedTerms,
-      }),
-    [pickedTerms]
+      activeTab === 'jargon'
+        ? rewriteLocally({
+            input: '这个交互感觉不够丝滑，帮我改高级一点',
+            level: 'potato',
+            jargonTerms: pickedTerms,
+          })
+        : null,
+    [activeTab, pickedTerms]
+  );
+
+  const effectiveRoastResult = useMemo(
+    () =>
+      activeTab === 'roast'
+        ? (roastResult ?? roastPrompt(ROAST_SAMPLES[0]))
+        : null,
+    [activeTab, roastResult]
   );
 
   const handleTierSwitch = (tier: DeluluLevel) => {
     setDemoLevel(tier);
-    playDeluluSound(tier === 'xqc' ? 'xqc' : 'pop', true);
+    playSoundAsync(tier === 'xqc' ? 'xqc' : 'pop');
   };
 
   const toggleJargon = (term: string) => {
-    playDeluluSound('pop', true);
     setPickedTerms((prev) =>
       prev.includes(term) ? prev.filter((t) => t !== term) : [...prev, term]
     );
+    playSoundAsync('pop');
   };
 
   const handleRunRoast = (text?: string) => {
     const target = (text ?? roastInput).trim() || ROAST_SAMPLES[0];
     setRoastInput(target);
     setRoastResult(roastPrompt(target));
-    playDeluluSound('inject', true);
+    playSoundAsync('inject');
   };
 
   const handleExportRoastPoster = () => {
-    const dataUrl = renderRoastDiagnosisPoster(roastResult);
+    if (!effectiveRoastResult) return;
+    const dataUrl = renderRoastDiagnosisPoster(effectiveRoastResult);
     if (!dataUrl) return;
     const link = document.createElement('a');
     link.href = dataUrl;
     link.download = `deluluprompt-roast-diagnosis-${Date.now()}.png`;
     link.click();
     setRoastSaved(true);
-    playDeluluSound('success', true);
+    playSoundAsync('success');
     window.setTimeout(() => setRoastSaved(false), 2200);
   };
 
   return (
-    <section className="relative flex min-h-screen flex-col items-center justify-center px-5 py-24">
+    <section className="perf-section relative flex min-h-screen flex-col items-center justify-center px-5 py-24">
       <div className="mx-auto w-full max-w-4xl">
         {/* Clean Centered Tab Switch */}
         <div className="mx-auto flex w-fit flex-wrap items-center justify-center gap-1 rounded-full border border-white/10 bg-white/[0.03] p-1">
@@ -128,12 +140,10 @@ export const ProofShowcase: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setActiveTab(tab.id);
-                  playDeluluSound('pop', true);
+                  playSoundAsync('pop');
                 }}
-                className={`rounded-full border px-4 py-2 text-xs font-medium transition-all duration-200 sm:px-5 sm:text-sm ${
-                  active
-                    ? 'border-white/20 bg-white/10 text-zinc-50 shadow-sm'
-                    : 'border-transparent text-zinc-500 hover:text-zinc-200'
+                className={`rounded-full px-4 py-2 text-xs font-medium sm:px-5 sm:text-sm ${
+                  active ? 'wr-tab-active' : 'wr-tab'
                 }`}
               >
                 {tab.label}
@@ -142,17 +152,12 @@ export const ProofShowcase: React.FC = () => {
           })}
         </div>
 
-        {/* Single Large Centered Frame */}
+        {/* Single Large Centered Frame — Zero-Wait Instant Tab Switching */}
         <div className="mt-8">
-          <AnimatePresence mode="wait">
             {activeTab === 'benchmark' && (
-              <motion.div
+              <div
                 key="tab-benchmark"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={SPRING}
-                className="glass-panel rounded-3xl p-6 sm:p-8"
+                className="animate-tab-in glass-panel rounded-3xl p-6 sm:p-8"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -237,17 +242,13 @@ export const ProofShowcase: React.FC = () => {
                     妄想 100×
                   </span>
                 </div>
-              </motion.div>
+              </div>
             )}
 
-            {activeTab === 'slider' && (
-              <motion.div
+            {activeTab === 'slider' && sliderPreview && (
+              <div
                 key="tab-slider"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={SPRING}
-                className={`glass-panel min-h-[430px] rounded-3xl p-6 transition-colors duration-300 sm:p-8 ${
+                className={`animate-tab-in glass-panel min-h-[430px] rounded-3xl p-6 transition-colors duration-200 sm:p-8 ${
                   demoLevel === 'xqc'
                     ? 'border-red-500/45 shadow-[0_0_50px_rgba(239,68,68,0.16)]'
                     : ''
@@ -288,7 +289,7 @@ export const ProofShowcase: React.FC = () => {
                         key={tier.id}
                         type="button"
                         onClick={() => handleTierSwitch(tier.id)}
-                        className={`rounded-xl border px-3 py-3 text-center transition-all duration-200 ${
+                        className={`rounded-xl border px-3 py-3 text-center transition-colors duration-150 ${
                           active
                             ? activeClass
                             : 'border-transparent text-zinc-400 hover:bg-white/[0.03] hover:text-zinc-200'
@@ -333,17 +334,13 @@ export const ProofShowcase: React.FC = () => {
                       );
                     })}
                 </div>
-              </motion.div>
+              </div>
             )}
 
-            {activeTab === 'jargon' && (
-              <motion.div
+            {activeTab === 'jargon' && jargonPreview && (
+              <div
                 key="tab-jargon"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={SPRING}
-                className="glass-panel rounded-3xl p-6 sm:p-8"
+                className="animate-tab-in glass-panel rounded-3xl p-6 sm:p-8"
               >
                 <div className="text-center">
                   <h2 className="text-xl font-bold text-zinc-50 sm:text-2xl">
@@ -358,12 +355,11 @@ export const ProofShowcase: React.FC = () => {
                   {jargonShowcaseCards.map((card) => {
                     const active = pickedTerms.includes(card.term);
                     return (
-                      <motion.button
+                      <button
                         key={card.id}
                         type="button"
-                        whileTap={{ scale: 0.97 }}
                         onClick={() => toggleJargon(card.term)}
-                        className={`rounded-2xl border p-3.5 text-left transition ${
+                        className={`rounded-2xl border p-3.5 text-left transition-colors duration-150 active:scale-[0.98] ${
                           active
                             ? 'border-violet-400/60 bg-violet-500/15 text-white shadow-[0_0_24px_rgba(167,139,250,0.2)]'
                             : 'border-white/10 bg-white/[0.02] text-zinc-300 hover:border-white/25'
@@ -378,7 +374,7 @@ export const ProofShowcase: React.FC = () => {
                         <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-400">
                           {card.plainExplain}
                         </p>
-                      </motion.button>
+                      </button>
                     );
                   })}
                 </div>
@@ -389,17 +385,13 @@ export const ProofShowcase: React.FC = () => {
                   </div>
                   <p className="whitespace-pre-line">{jargonPreview.rewritten}</p>
                 </div>
-              </motion.div>
+              </div>
             )}
 
-            {activeTab === 'roast' && (
-              <motion.div
+            {activeTab === 'roast' && effectiveRoastResult && (
+              <div
                 key="tab-roast"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={SPRING}
-                className="glass-panel rounded-3xl p-6 sm:p-8"
+                className="animate-tab-in glass-panel rounded-3xl p-6 sm:p-8"
               >
                 <div className="text-center">
                   <h2 className="text-xl font-bold text-zinc-50 sm:text-2xl">
@@ -457,19 +449,19 @@ export const ProofShowcase: React.FC = () => {
                         AI 敷衍风险指数
                       </span>
                       <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-zinc-300">
-                        {TRACK_NAMES[roastResult.track]}
+                        {TRACK_NAMES[effectiveRoastResult.track]}
                       </span>
                     </div>
                     <div className="mt-2 flex items-baseline gap-2">
                       <span className="text-5xl font-black text-red-400">
-                        {roastResult.riskScore}%
+                        {effectiveRoastResult.riskScore}%
                       </span>
                       <span className="text-sm font-bold text-zinc-100">
-                        {roastResult.verdictTitle}
+                        {effectiveRoastResult.verdictTitle}
                       </span>
                     </div>
                     <div className="mt-4 space-y-2 text-xs leading-relaxed text-zinc-300">
-                      {roastResult.roastLines.map((line, idx) => (
+                      {effectiveRoastResult.roastLines.map((line, idx) => (
                         <p key={idx}>• {line}</p>
                       ))}
                     </div>
@@ -497,28 +489,28 @@ export const ProofShowcase: React.FC = () => {
                         <span className="font-semibold text-amber-300">
                           【目标】
                         </span>
-                        {roastResult.upgraded.summary.target}
+                        {effectiveRoastResult.upgraded.summary.target}
                       </p>
                       <p>
                         <span className="font-semibold text-blue-300">
                           【底线】
                         </span>
-                        {roastResult.upgraded.summary.guardrail}
+                        {effectiveRoastResult.upgraded.summary.guardrail}
                       </p>
                       <p>
                         <span className="font-semibold text-emerald-300">
                           【实证】
                         </span>
-                        {roastResult.upgraded.summary.empirical}
+                        {effectiveRoastResult.upgraded.summary.empirical}
                       </p>
                     </div>
                   </div>
                 </div>
-              </motion.div>
+              </div>
             )}
-          </AnimatePresence>
         </div>
       </div>
     </section>
   );
-};
+});
+ProofShowcase.displayName = 'ProofShowcase';

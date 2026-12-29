@@ -14,6 +14,7 @@
     "build:desktop": "pnpm --filter @deluluprompt/desktop build",
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
+    "verify:web": "node scripts/check-prompts.mjs && node scripts/audit-interactive-contrast.mjs && pnpm --filter @deluluprompt/web typecheck",
     "clean": "turbo run clean"
   },
   "devDependencies": {
