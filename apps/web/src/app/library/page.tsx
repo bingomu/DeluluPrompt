@@ -810,6 +810,14 @@ export default function LibraryPage() {
             </span>
           </div>
           <div className="flex items-center gap-4">
+            <a
+              href="https://www.kitseed.app"
+              target="_blank"
+              rel="noreferrer"
+              className="text-zinc-400 hover:text-zinc-100"
+            >
+              KitSeed 主站 ↗
+            </a>
             <Link href="/" className="text-zinc-400 hover:text-zinc-100">
               返回首页
             </Link>
