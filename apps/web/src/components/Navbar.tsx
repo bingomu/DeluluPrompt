@@ -112,10 +112,10 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({
 
         <div className="flex items-center gap-3 sm:gap-4">
           <a
-            href="https://www.kitseed.app"
+            href="https://kitseed.app"
             target="_blank"
             rel="noreferrer"
-            title="回到作者个人主站 www.kitseed.app 查看更多 AI 产品"
+            title="回到作者个人主站 kitseed.app 查看更多 AI 产品"
             className="hidden items-center gap-1 text-xs font-medium whitespace-nowrap transition hover:opacity-80 sm:inline-flex"
             style={{ color: 'var(--wr-muted, #a1a1aa)' }}
           >

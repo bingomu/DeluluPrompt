@@ -811,7 +811,7 @@ export default function LibraryPage() {
           </div>
           <div className="flex items-center gap-4">
             <a
-              href="https://www.kitseed.app"
+              href="https://kitseed.app"
               target="_blank"
               rel="noreferrer"
               className="text-zinc-400 hover:text-zinc-100"

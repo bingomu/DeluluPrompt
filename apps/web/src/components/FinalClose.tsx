@@ -301,7 +301,7 @@ export const FinalClose: React.FC<FinalCloseProps> = React.memo(({
 
           <div className="flex items-center gap-4">
             <a
-              href="https://www.kitseed.app"
+              href="https://kitseed.app"
               target="_blank"
               rel="noreferrer"
               className="text-zinc-400 transition hover:text-amber-300"
