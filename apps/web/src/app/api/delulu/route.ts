@@ -10,6 +10,8 @@ import { getBillingEngine } from '@/lib/billingRuntime';
 
 export const runtime = 'edge';
 
+const MAX_SUPPORTED_SCHEMA_VERSION = 2;
+
 // Daily global budget circuit-breaker to protect cloud API spend from abuse
 let budgetDay = '';
 let budgetCallsToday = 0;
@@ -27,11 +29,26 @@ function checkAndConsumeGlobalBudget(): boolean {
 }
 
 export async function POST(request: Request) {
+  const reqSchemaRaw = request.headers.get('x-delulu-schema-version');
+  if (reqSchemaRaw && Number(reqSchemaRaw) > MAX_SUPPORTED_SCHEMA_VERSION) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: 'UNSUPPORTED_SCHEMA_VERSION',
+        degradeMode: 'readonly',
+        message: '客户端契约版本高于服务端支持上限，请升级服务端或降级只读',
+      },
+      { status: 426 }
+    );
+  }
+
   let body: Partial<RewriteRequest> & {
     installId?: string;
     licenseKey?: string;
+    userProfile?: string;
     scopeSummary?: string;
     selectedBlindspots?: Array<{ tag?: string; title: string; why: string }>;
+    boostLevel?: number;
   } = {};
   try {
     body = (await request.json()) as typeof body;
@@ -46,7 +63,7 @@ export async function POST(request: Request) {
     flags: body.flags,
     cheatCodes: body.cheatCodes,
     jargonTerms: body.jargonTerms ?? [],
-    intensityBoost: body.intensityBoost ?? 0,
+    intensityBoost: body.intensityBoost ?? body.boostLevel ?? 0,
   };
 
   const ip =
@@ -76,6 +93,7 @@ export async function POST(request: Request) {
   }
 
   const headers: Record<string, string> = {
+    'X-Delulu-Schema-Version': String(MAX_SUPPORTED_SCHEMA_VERSION),
     'X-Delulu-Tier': quota.tier,
     'X-Delulu-Model-Tier': quota.modelTier,
     'X-Delulu-Paywall': quota.paywallTriggered ? '1' : '0',
@@ -102,6 +120,13 @@ export async function POST(request: Request) {
         Math.max(2048, Math.ceil(req.input.length * 1.6) + 1200)
       );
       const isMeta = isMetaBotRequest(req.input);
+      const profileLock = body.userProfile?.trim()
+        ? `\n【用户身份与品味底色（静默贴合，勿机械复读）】：${body.userProfile.trim()}`
+        : '';
+      const boostLock =
+        (body.boostLevel ?? 0) > 0
+          ? `\n【额外加压 ×${body.boostLevel}】：比常规版本更尖锐、更苛刻，严禁常规平庸解与任何占位符。`
+          : '';
       const scopeLock = body.scopeSummary
         ? `\n【范围与否定词硬锁】：${body.scopeSummary}。严禁跑偏到用户排除的领域！`
         : '';
@@ -115,12 +140,16 @@ export async function POST(request: Request) {
       const systemContent = isMeta
         ? [
             '你是 DeluluPrompt 顶级元提示词工程师。把用户的原始需求升级为超越人类常规认知与现有最高值的 Bot 系统提示词，先质疑前提再发散颠覆解，严禁死板套模板。',
+            profileLock,
+            boostLock,
             scopeLock,
             blindspotBlock,
             buildLLMSystemPrompt(req),
           ].join('\n')
         : [
             '你是 DeluluPrompt 顶级许愿式提示词工程师。把用户的原始需求变成超越人类正常水平与认知、走出颠覆现有最高值要求的终极指令，要求目标 AI 先质疑前提、给出 3 条冲突路线并红队证伪，严禁死板套模板，且绝对禁止输出“【在这里粘贴你的原始需求】”等任何需用户二次填空的占位符。',
+            profileLock,
+            boostLock,
             scopeLock,
             blindspotBlock,
             buildLLMSystemPrompt(req),

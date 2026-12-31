@@ -1,65 +1,87 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  Camera,
+  AlertTriangle,
+  ArrowLeft,
+  BookOpen,
   Check,
-  ChevronDown,
   ChevronRight,
-  ChevronUp,
+  Clock,
   Copy,
   Dices,
+  Eye,
+  EyeOff,
   Flame,
+  Globe,
   GripVertical,
   Loader2,
   Radar,
-  RotateCcw,
-  SlidersHorizontal,
+  RefreshCw,
+  Settings,
+  ShieldCheck,
   Sparkles,
+  Trash2,
+  User,
   Zap,
-  AlertTriangle,
 } from 'lucide-react';
 import {
-  CHEAT_CODES,
-  SCENARIO_CAPSULES,
   assessSlopRisk,
-  buildHeroWishPrompt,
   detectAiSlop,
-  generateRewriteVariants,
-  isMetaBotRequest,
-  getAchievementRank,
-  pickJargonCards,
   playDeluluSound,
-  renderBattleReportPoster,
-  scanPassiveJargon,
   sniffVaguePrompt,
-  type CapsuleId,
-  type CheatCodeId,
-  type IntentTrack,
-  type JargonCard,
-  type RewriteVariant,
+  type DeluluLevel,
   type RiskAssessment,
   type SlopDetectionResult,
 } from '@deluluprompt/core';
 import type { SiteAdapter } from '../lib/adapters';
 import {
+  WEB_ORIGIN,
   discoverBlindspotsForExtension,
+  generateWishPromptForExtension,
   type ExtensionBlindspotCard,
 } from '../lib/rewriter';
 import {
   DEFAULT_SETTINGS,
+  clearExtensionHistory,
   incrementRewriteCount,
   loadSettings,
+  pushExtensionHistory,
   saveSettings,
+  toggleSenseHost,
+  type ExtensionHistoryItem,
   type ExtensionSettings,
 } from '../lib/storage';
+import {
+  captureCurrentPageSense,
+  formatPageSenseForCompiler,
+  type PageSenseSnapshot,
+} from '../lib/pageSense';
+import {
+  detectSceneMode,
+  type ExtensionSceneMode,
+} from '../lib/sceneDetector';
 
-const SPRING = { type: 'spring' as const, stiffness: 400, damping: 30 };
+const SPRING = { type: 'spring' as const, stiffness: 420, damping: 32 };
 
-const TRACK_LABELS: Record<IntentTrack, string> = {
-  code: '代码',
-  product: '产品',
-  writing: '文案',
-  general: '通用',
+type PanelStage = 'input' | 'blindspots' | 'result' | 'history' | 'settings';
+
+const TIER_OPTIONS: Array<{ id: DeluluLevel; label: string }> = [
+  { id: 'mild', label: '克制' },
+  { id: 'potato', label: '100×' },
+  { id: 'xqc', label: '狂暴' },
+];
+
+const MODE_OPTIONS: Array<{ id: ExtensionSceneMode; label: string }> = [
+  { id: 'auto', label: '自动' },
+  { id: 'minimal', label: '极简' },
+  { id: 'standard', label: '标准' },
+  { id: 'expert', label: '深度' },
+];
+
+const ENGINE_LABELS: Record<'personal' | 'cloud' | 'local', string> = {
+  personal: '个人 AI',
+  cloud: '云端 AI',
+  local: '本地引擎',
 };
 
 interface SlopAnchorAlert {
@@ -77,19 +99,14 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
   const [settings, setSettings] = useState<ExtensionSettings>(DEFAULT_SETTINGS);
   const [isDark, setIsDark] = useState(true);
   const [isOpen, setIsOpen] = useState(false);
+  const [stage, setStage] = useState<PanelStage>('input');
+  const [prevStage, setPrevStage] = useState<PanelStage>('input');
 
-  // Live monitored prompt from the host page input box
+  // Stage 1: Raw wish input (synced with host AI input box)
   const [sourceText, setSourceText] = useState('');
   const [hasLiveInput, setHasLiveInput] = useState(false);
 
-  // 3 tailored rewrite versions generated from sourceText
-  const [selectedVariantId, setSelectedVariantId] = useState<
-    RewriteVariant['id']
-  >('potato');
-  const [customFinalPrompt, setCustomFinalPrompt] = useState<string | null>(null);
-  const [showPresetsDrawer, setShowPresetsDrawer] = useState(false);
-
-  // 2-Step Blind-Spot Discovery State (v0.8.0)
+  // Stage 2: AI Blindspot Discovery
   const [blindspots, setBlindspots] = useState<ExtensionBlindspotCard[]>([]);
   const [selectedBlindspotIds, setSelectedBlindspotIds] = useState<string[]>([]);
   const [scopeSummary, setScopeSummary] = useState('');
@@ -97,21 +114,28 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
   const [batchIndex, setBatchIndex] = useState(0);
   const [discovering, setDiscovering] = useState(false);
 
-  // Optional preset overrides (hidden inside collapsed drawer by default)
-  const [capsule, setCapsule] = useState<CapsuleId | null>(null);
-  const [cheatCodes, setCheatCodes] = useState<CheatCodeId[]>([
-    'empirical',
-    'lockBaseline',
-  ]);
-  const [selectedJargon, setSelectedJargon] = useState<string[]>([]);
-  const [boost, setBoost] = useState(0);
-  const [xqcShakeKey, setXqcShakeKey] = useState(0);
+  // Stage 3: Result Compilation
+  const [activeLevel, setActiveLevel] = useState<DeluluLevel>('potato');
+  const [boostCount, setBoostCount] = useState(0);
+  const [resultText, setResultText] = useState('');
+  const [resultEngine, setResultEngine] = useState<'personal' | 'cloud' | 'local'>('local');
+  const [generating, setGenerating] = useState(false);
+  const [copied, setCopied] = useState(false);
 
+  // Inline Settings state
+  const [profileDraft, setProfileDraft] = useState('');
+
+  // Page Sense (C: Intent + B: Semantic Skeleton + A: Privacy/Inspector)
+  const [liveSnapshot, setLiveSnapshot] = useState<PageSenseSnapshot | null>(null);
+  const [selectedCrossTabId, setSelectedCrossTabId] = useState<string | null>(null);
+  const [attachSense, setAttachSense] = useState(true);
+  const [showSenseInspector, setShowSenseInspector] = useState(false);
+
+  // Floating Nudge Bubble (SHA-256 locked copy from sniffVaguePrompt) & Toast
   const [sniffBubble, setSniffBubble] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Zero-obstruction positioning: default safely above chat send buttons (bottom: 96px, right: 16px)
-  // Supports free dragging + edge collapse + persisted position
+  // Draggable bottom-right dock + edge collapse
   const [dockPos, setDockPos] = useState<{ right: number; bottom: number }>({
     right: 16,
     bottom: 96,
@@ -126,7 +150,50 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
     origBottom: number;
   } | null>(null);
 
-  // Restore saved dock position for this host
+  // Live Slop Risk Thermometer & External AI Slop-Reply Whipper
+  const [risk, setRisk] = useState<RiskAssessment>({
+    score: 0,
+    level: 'safe',
+    label: '等待输入',
+    reasons: [],
+  });
+  const [slopAlert, setSlopAlert] = useState<SlopAnchorAlert | null>(null);
+  const dismissedSlopSigRef = useRef<string>('');
+  const sniffTimerRef = useRef<number | null>(null);
+  const slopTimerRef = useRef<number | null>(null);
+  const lastInputRef = useRef<string>('');
+  const compileReqIdRef = useRef(0);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(null), 2100);
+  }, []);
+
+  // Load saved settings & sync on storage changes from popup
+  useEffect(() => {
+    void loadSettings().then((s) => {
+      setSettings(s);
+      setProfileDraft(s.userProfile || '');
+      setActiveLevel(s.level);
+    });
+
+    if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
+      const listener = (
+        changes: Record<string, chrome.storage.StorageChange>,
+        area: string
+      ) => {
+        if (area !== 'local' || !changes.deluluprompt_settings_v1?.newValue) return;
+        const next = changes.deluluprompt_settings_v1
+          .newValue as ExtensionSettings;
+        setSettings(next);
+        setProfileDraft(next.userProfile || '');
+      };
+      chrome.storage.onChanged.addListener(listener);
+      return () => chrome.storage.onChanged.removeListener(listener);
+    }
+  }, []);
+
+  // Restore saved dock position
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem('delulu_dock_pos_v1');
@@ -210,45 +277,7 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
     window.addEventListener('pointerup', onUp);
   };
 
-  // P1 Feature #4: Real-time AI Slop Risk Thermometer
-  const [risk, setRisk] = useState<RiskAssessment>({
-    score: 0,
-    level: 'safe',
-    label: '等待输入',
-    reasons: [],
-  });
-
-  // P1 Feature #5: Passive Jargon Radar (< 16ms)
-  const [passiveRadar, setPassiveRadar] = useState<{
-    triggerWord?: string;
-    cards: JargonCard[];
-  }>({ cards: [] });
-
-  // P1 Feature #3: AI Slop Detector (debounced >= 220ms MutationObserver)
-  const [slopAlert, setSlopAlert] = useState<SlopAnchorAlert | null>(null);
-  const dismissedSlopSigRef = useRef<string>('');
-
-  const sniffTimerRef = useRef<number | null>(null);
-  const slopTimerRef = useRef<number | null>(null);
-  const lastInputRef = useRef<string>('');
-
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => setToast(null), 2000);
-  }, []);
-
-  // Load saved preferences once
-  useEffect(() => {
-    void loadSettings().then((s) => {
-      setSettings(s);
-      setCheatCodes(s.cheatCodes);
-      if (s.level === 'mild') setSelectedVariantId('clear');
-      else if (s.level === 'xqc') setSelectedVariantId('xqc');
-      else setSelectedVariantId('potato');
-    });
-  }, []);
-
-  // Sync host theme (dark/light)
+  // Sync host dark/light theme
   useEffect(() => {
     const syncTheme = () => setIsDark(adapter.isDarkMode());
     syncTheme();
@@ -260,7 +289,7 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
     return () => observer.disconnect();
   }, [adapter]);
 
-  // Unified low-CPU live input monitor
+  // Unified low-CPU live input monitor + SHA-256 locked vague-prompt sniffer
   useEffect(() => {
     const pollInput = () => {
       const text = adapter.getInputText().trim();
@@ -270,34 +299,15 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
       if (!text) {
         setHasLiveInput(false);
         setSniffBubble(null);
-        setPassiveRadar({ cards: [] });
         setRisk({ score: 0, level: 'safe', label: '等待输入', reasons: [] });
-        if (isOpen) setSourceText('');
         return;
       }
 
       setHasLiveInput(true);
       setRisk(assessSlopRisk(text));
 
-      // Keep panel synced with live host input when open
-      if (isOpen) {
-        setSourceText(text);
-        setPassiveRadar({ cards: [] });
-        return;
-      }
+      if (isOpen) return;
 
-      // Passive Jargon Radar (< 16ms)
-      const radar = scanPassiveJargon(text);
-      if (radar.triggered && radar.cards.length > 0) {
-        setPassiveRadar({
-          triggerWord: radar.triggerWord,
-          cards: radar.cards,
-        });
-      } else {
-        setPassiveRadar({ cards: [] });
-      }
-
-      // 1.5s Smart Sniffer
       if (sniffTimerRef.current) {
         window.clearTimeout(sniffTimerRef.current);
       }
@@ -318,7 +328,7 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
     };
   }, [adapter, isOpen]);
 
-  // Debounced MutationObserver for AI Slop Detection
+  // Debounced MutationObserver for AI Slop-Reply Whipper
   useEffect(() => {
     const scanLatestReplies = () => {
       const messages = adapter.findAssistantMessages();
@@ -370,91 +380,176 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
   }, [adapter]);
 
   const effectiveInput = sourceText.trim();
+  const inputRisk = useMemo(() => assessSlopRisk(effectiveInput), [effectiveInput]);
 
-  // Instantly generate 3 tailored versions from the user's ACTUAL raw input
-  const variants = useMemo<RewriteVariant[]>(() => {
-    if (!effectiveInput) return [];
-    return generateRewriteVariants(effectiveInput, {
-      capsule,
-      flags: {
-        empirical: cheatCodes.includes('empirical'),
-        safetyRails: cheatCodes.includes('lockBaseline'),
-        noQuickFixes: cheatCodes.includes('noBandAid'),
-      },
-      jargonTerms: selectedJargon,
-      intensityBoost: boost,
-    });
-  }, [effectiveInput, capsule, cheatCodes, selectedJargon, boost]);
+  const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+  const isHostSenseDisabled =
+    !settings.pageSenseEnabled ||
+    settings.disabledSenseHosts.includes(currentHost);
 
-  const activeVariant =
-    variants.find((v) => v.id === selectedVariantId) ?? variants[1] ?? variants[0];
-
-  const generatedPrompt = useMemo(() => {
-    if (!activeVariant) return '';
-    const base = buildHeroWishPrompt(activeVariant.result);
-    const chosen = blindspots.filter((b) => selectedBlindspotIds.includes(b.id));
-    if (chosen.length === 0 && !scopeSummary) return base;
-    const prefix = scopeSummary ? `【范围硬锁】${scopeSummary}\n` : '';
-    const suffix =
-      chosen.length > 0
-        ? `\n\n【必须超越人类常规上限的破盲区维度】\n${chosen
-            .map((c, i) => `${i + 1}. ${c.tag}：${c.title}（${c.why}）`)
-            .join('\n')}`
-        : '';
-    return `${prefix}${base}${suffix}`;
-  }, [activeVariant, blindspots, selectedBlindspotIds, scopeSummary]);
-
-  const handleDiscoverBlindspots = async (isNextBatch = false) => {
-    if (!effectiveInput) return;
-    setDiscovering(true);
-    playDeluluSound('inject', settings.soundEnabled);
-    const nextIdx = isNextBatch ? batchIndex + 1 : 0;
-    const exclude = isNextBatch ? seenTitles : [];
-    try {
-      const res = await discoverBlindspotsForExtension({
-        input: effectiveInput,
-        settings,
-        excludeTitles: exclude,
-        batchIndex: nextIdx,
-      });
-      setBlindspots(res.cards);
-      setScopeSummary(res.scopeSummary);
-      setBatchIndex(nextIdx);
-      setSeenTitles((prev) =>
-        isNextBatch
-          ? [...prev, ...res.cards.map((c) => c.title)]
-          : res.cards.map((c) => c.title)
+  const activeSenseSnapshot = useMemo<PageSenseSnapshot | null>(() => {
+    if (selectedCrossTabId) {
+      return (
+        settings.sensedPages.find((p) => p.id === selectedCrossTabId) ??
+        liveSnapshot
       );
-      setSelectedBlindspotIds(res.cards.slice(0, 2).map((c) => c.id));
-      setCustomFinalPrompt(null);
-      playDeluluSound('pop', settings.soundEnabled);
-    } finally {
-      setDiscovering(false);
     }
-  };
+    if (isHostSenseDisabled) return null;
+    return liveSnapshot;
+  }, [
+    isHostSenseDisabled,
+    liveSnapshot,
+    selectedCrossTabId,
+    settings.sensedPages,
+  ]);
 
-  const finalPromptText =
-    customFinalPrompt !== null ? customFinalPrompt : generatedPrompt;
+  const activePageContext = useMemo(() => {
+    if (!attachSense || !activeSenseSnapshot || activeSenseSnapshot.blockedReason) {
+      return '';
+    }
+    return formatPageSenseForCompiler(activeSenseSnapshot);
+  }, [activeSenseSnapshot, attachSense]);
 
-  const inputRisk = useMemo(
-    () => assessSlopRisk(effectiveInput),
-    [effectiveInput]
+  const refreshLiveSense = useCallback(() => {
+    const snap = captureCurrentPageSense({
+      assistantMessages: adapter.findAssistantMessages(),
+    });
+    setLiveSnapshot(snap);
+  }, [adapter]);
+
+  // Core wish compilation runner
+  const runCompile = useCallback(
+    async (opts?: {
+      inputOverride?: string;
+      levelOverride?: DeluluLevel;
+      boostOverride?: number;
+      useSelectedBlindspots?: boolean;
+    }) => {
+      const raw = (opts?.inputOverride ?? effectiveInput).trim();
+      if (!raw) {
+        showToast('先输入你想让 AI 做的事');
+        return;
+      }
+
+      const decision = detectSceneMode({
+        selectedMode: settings.sceneMode || 'auto',
+        inputText: raw,
+        rewriteCount: settings.rewriteCount,
+        manualLevel: settings.level,
+        isLevelManuallyLocked: (settings.manualLockedKeys || []).includes('level'),
+      });
+      const level = opts?.levelOverride ?? decision.level;
+      const boost = opts?.boostOverride ?? 0;
+      const chosenCards = opts?.useSelectedBlindspots
+        ? blindspots.filter((b) => selectedBlindspotIds.includes(b.id))
+        : [];
+
+      const reqId = ++compileReqIdRef.current;
+      setActiveLevel(level);
+      setBoostCount(boost);
+      setStage('result');
+      setGenerating(true);
+      playDeluluSound(level === 'xqc' ? 'xqc' : 'inject', settings.soundEnabled);
+
+      try {
+        const res = await generateWishPromptForExtension({
+          input: raw,
+          level,
+          settings,
+          userProfile: settings.userProfile,
+          scopeSummary: opts?.useSelectedBlindspots ? scopeSummary : '',
+          selectedBlindspots: chosenCards,
+          boostLevel: boost,
+          pageContext: activePageContext,
+        });
+        if (reqId !== compileReqIdRef.current) return;
+        setResultText(res.text);
+        setResultEngine(res.engine);
+        playDeluluSound('pop', settings.soundEnabled);
+
+        const nextHistory = await pushExtensionHistory({
+          input: raw,
+          output: res.text,
+          level,
+          engine: res.engine,
+        });
+        setSettings((prev) => ({ ...prev, history: nextHistory }));
+      } finally {
+        if (reqId === compileReqIdRef.current) {
+          setGenerating(false);
+        }
+      }
+    },
+    [
+      activePageContext,
+      blindspots,
+      effectiveInput,
+      scopeSummary,
+      selectedBlindspotIds,
+      settings,
+      showToast,
+    ]
   );
 
-  const openPanel = useCallback(() => {
-    const liveText = adapter.getInputText().trim();
-    setSourceText(liveText);
-    setCustomFinalPrompt(null);
-    setHasLiveInput(liveText.length > 0);
-    setSniffBubble(null);
-    setPassiveRadar({ cards: [] });
-    setBoost(0);
-    setCapsule(null); // Start clean — never force irrelevant presets
-    setIsOpen(true);
-    playDeluluSound('inject', settings.soundEnabled);
-  }, [adapter, settings.soundEnabled]);
+  // Stage 2: Discover universal AI blindspots
+  const handleDiscoverBlindspots = useCallback(
+    async (isNextBatch = false) => {
+      if (!effectiveInput) {
+        showToast('先输入你想让 AI 做的事');
+        return;
+      }
+      setStage('blindspots');
+      setDiscovering(true);
+      playDeluluSound('inject', settings.soundEnabled);
 
-  // Global shortcut: Cmd/Ctrl + K
+      const nextIdx = isNextBatch ? batchIndex + 1 : 0;
+      const exclude = isNextBatch ? seenTitles : [];
+      try {
+        const res = await discoverBlindspotsForExtension({
+          input: effectiveInput,
+          settings,
+          excludeTitles: exclude,
+          batchIndex: nextIdx,
+          pageContext: activePageContext,
+        });
+        setBlindspots(res.cards);
+        setScopeSummary(res.scopeSummary);
+        setBatchIndex(nextIdx);
+        setSeenTitles((prev) =>
+          isNextBatch
+            ? [...prev, ...res.cards.map((c) => c.title)]
+            : res.cards.map((c) => c.title)
+        );
+        setSelectedBlindspotIds(res.cards.slice(0, 2).map((c) => c.id));
+        playDeluluSound('pop', settings.soundEnabled);
+      } finally {
+        setDiscovering(false);
+      }
+    },
+    [activePageContext, batchIndex, effectiveInput, seenTitles, settings, showToast]
+  );
+
+  const openPanel = useCallback(
+    (autoCompile = false) => {
+      const liveText = adapter.getInputText().trim();
+      setSourceText(liveText);
+      setHasLiveInput(liveText.length > 0);
+      setSniffBubble(null);
+      setBoostCount(0);
+      setShowSenseInspector(false);
+      refreshLiveSense();
+      setIsOpen(true);
+      if (autoCompile && liveText) {
+        void runCompile({ inputOverride: liveText });
+      } else {
+        setStage('input');
+        playDeluluSound('inject', settings.soundEnabled);
+      }
+    },
+    [adapter, refreshLiveSense, runCompile, settings.soundEnabled]
+  );
+
+  // Global keyboard shortcuts: Cmd/Ctrl + K to toggle, Esc to close, Cmd/Ctrl + Enter for primary CTA
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -462,9 +557,10 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
         if (isOpen) {
           setIsOpen(false);
         } else {
-          openPanel();
+          openPanel(false);
         }
       } else if (e.key === 'Escape' && isOpen) {
+        e.preventDefault();
         setIsOpen(false);
       }
     };
@@ -472,50 +568,35 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [isOpen, openPanel]);
 
-  const handleSelectVariant = (id: RewriteVariant['id']) => {
-    setSelectedVariantId(id);
-    setCustomFinalPrompt(null);
-    const nextLevel = id === 'clear' ? 'mild' : id === 'xqc' ? 'xqc' : 'potato';
-    void saveSettings({ level: nextLevel });
-    if (id === 'xqc') {
-      setXqcShakeKey((k) => k + 1);
-      playDeluluSound('xqc', settings.soundEnabled);
+  const handleReplaceIntoInput = async () => {
+    const text = resultText.trim();
+    if (!text) return;
+    const written = adapter.setInputText(text);
+    if (written) {
+      playDeluluSound('success', settings.soundEnabled);
+      lastInputRef.current = text;
+      setRisk(assessSlopRisk(text));
+      const nextCount = await incrementRewriteCount();
+      setSettings((s) => ({ ...s, rewriteCount: nextCount }));
+      showToast('已写入输入框，确认后自行发送');
+      window.setTimeout(() => setIsOpen(false), 550);
     } else {
-      playDeluluSound('pop', settings.soundEnabled);
+      await handleCopyResult();
+      showToast('已复制到剪贴板，请直接 ⌘V 粘贴');
     }
   };
 
-  const handleCapsuleClick = (id: CapsuleId) => {
-    setCapsule((prev) => (prev === id ? null : id));
-    playDeluluSound('pop', settings.soundEnabled);
-  };
-
-  const handleCheatToggle = (id: CheatCodeId) => {
-    const next = cheatCodes.includes(id)
-      ? cheatCodes.filter((c) => c !== id)
-      : [...cheatCodes, id];
-    setCheatCodes(next);
-    void saveSettings({ cheatCodes: next });
-    playDeluluSound('pop', settings.soundEnabled);
-  };
-
-  const handleJargonToggle = (term: string) => {
-    setSelectedJargon((prev) =>
-      prev.includes(term) ? prev.filter((t) => t !== term) : [...prev, term]
-    );
-    playDeluluSound('pop', settings.soundEnabled);
-  };
-
-  const handlePassiveJargonInject = (card: JargonCard) => {
-    const current = adapter.getInputText().trim();
-    const addition = `（请重点融入专业机制：${card.term} ${card.en} —— ${card.promptSnippet}）`;
-    const merged = current.includes(card.term) ? current : `${current}\n${addition}`;
-    adapter.setInputText(merged);
-    lastInputRef.current = merged;
-    setSourceText(merged);
-    setRisk(assessSlopRisk(merged));
-    setPassiveRadar({ cards: [] });
-    playDeluluSound('success', settings.soundEnabled);
+  const handleCopyResult = async () => {
+    const text = resultText.trim();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      playDeluluSound('success', settings.soundEnabled);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      showToast('复制失败，请手动选中');
+    }
   };
 
   const handleWhipSlop = () => {
@@ -527,63 +608,60 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
       lastInputRef.current = prompt;
       setRisk(assessSlopRisk(prompt));
       setSlopAlert(null);
-      showToast('已填入鞭尸重写指令，确认后自行发送');
+      showToast('已填入重写指令，确认后自行发送');
     }
   };
 
-  const handleReplaceIntoInput = async () => {
-    if (!finalPromptText) return;
-    const written = adapter.setInputText(finalPromptText);
-    if (written) {
-      playDeluluSound('success', settings.soundEnabled);
-      lastInputRef.current = finalPromptText;
-      setRisk(assessSlopRisk(finalPromptText));
-      const nextCount = await incrementRewriteCount();
-      setSettings((s) => ({ ...s, rewriteCount: nextCount }));
-      showToast('已替换到输入框，确认后点发送');
-      window.setTimeout(() => {
-        setIsOpen(false);
-      }, 650);
+  const handleSaveInlineSettings = async (
+    patch: Partial<ExtensionSettings>,
+    toastMsg?: string
+  ) => {
+    const next = await saveSettings(patch);
+    setSettings(next);
+    if (toastMsg) showToast(toastMsg);
+  };
+
+  const toggleSubView = (target: 'history' | 'settings') => {
+    if (stage === target) {
+      setStage(prevStage);
+    } else {
+      setPrevStage(stage === 'history' || stage === 'settings' ? 'input' : stage);
+      setStage(target);
     }
   };
 
-  const handleCopyVariant = async () => {
-    if (!finalPromptText) return;
-    try {
-      await navigator.clipboard.writeText(finalPromptText);
-      playDeluluSound('success', settings.soundEnabled);
-      showToast('已复制最终许愿式提示词');
-    } catch {
-      showToast('复制失败，请手动选中');
-    }
+  const restoreHistoryItem = (item: ExtensionHistoryItem) => {
+    setSourceText(item.input);
+    setResultText(item.output);
+    setActiveLevel(item.level);
+    setResultEngine(item.engine);
+    setBoostCount(0);
+    setStage('result');
+    playDeluluSound('pop', settings.soundEnabled);
   };
 
-  const handleSharePoster = () => {
-    if (!activeVariant) return;
-    const rank = getAchievementRank(settings.rewriteCount + 1);
-    const dataUrl = renderBattleReportPoster({
-      result: activeVariant.result,
-      rankTitle: rank.title,
-      rewriteCount: settings.rewriteCount + 1,
-    });
-    if (!dataUrl) return;
-    const link = document.createElement('a');
-    link.href = dataUrl;
-    link.download = `deluluprompt-report-${Date.now()}.png`;
-    link.click();
-    showToast('战报海报已保存');
-  };
-
-  const jargonCards = useMemo(
-    () => pickJargonCards(effectiveInput || '产品 体验', 4),
-    [effectiveInput]
-  );
-
-  const isXqc = selectedVariantId === 'xqc';
+  // High-contrast semantic theme tokens (WCAG 2.1 compliant in both Dark & Light host pages)
+  const panelSurface = isDark
+    ? 'bg-[#0B0B0E] text-zinc-100 border-white/15 shadow-[0_24px_80px_rgba(0,0,0,0.82)]'
+    : 'bg-white text-zinc-900 border-zinc-300 shadow-[0_24px_80px_rgba(15,23,42,0.22)]';
   const dividerClass = isDark ? 'border-white/10' : 'border-zinc-200';
-  const surfaceClass = isDark
-    ? 'bg-[#09090B] text-zinc-100 border-white/15'
-    : 'bg-white text-zinc-900 border-zinc-200';
+  const subtleText = isDark ? 'text-zinc-400' : 'text-zinc-600';
+  const cardSurface = isDark
+    ? 'bg-[#141419] border-white/10 text-zinc-100'
+    : 'bg-zinc-50 border-zinc-200 text-zinc-900';
+  const secondaryBtn = isDark
+    ? 'border-white/15 bg-white/[0.05] text-zinc-100 hover:bg-white/[0.12]'
+    : 'border-zinc-300 bg-zinc-100 text-zinc-900 hover:bg-zinc-200';
+  const primaryBtn =
+    'bg-amber-400 text-zinc-950 font-bold hover:bg-amber-300 active:bg-amber-500 shadow-[0_0_24px_rgba(245,158,11,0.28)]';
+  const iconBtn = (active = false) =>
+    active
+      ? isDark
+        ? 'border-amber-400/50 bg-amber-400/15 text-amber-300'
+        : 'border-amber-500 bg-amber-100 text-amber-900'
+      : isDark
+        ? 'border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/[0.10] hover:text-white'
+        : 'border-zinc-200 bg-zinc-100 text-zinc-700 hover:bg-zinc-200 hover:text-zinc-950';
 
   const riskColor =
     risk.score >= 75
@@ -598,7 +676,7 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
           ? 'border-emerald-400/60 bg-[#09090B] text-emerald-300 shadow-lg'
           : 'border-emerald-500 bg-white text-emerald-800 shadow-lg';
 
-  const riskBarFill =
+  const riskBarColor =
     risk.score >= 75
       ? 'bg-red-500'
       : risk.score >= 40
@@ -606,123 +684,62 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
         : 'bg-emerald-500';
 
   return (
-    <>
-      {/* AI Slop Detector Floating Alert Pill */}
+    <div className="font-sans antialiased selection:bg-amber-400 selection:text-zinc-950">
+      {/* External AI Slop-Reply Whipper */}
       <AnimatePresence>
         {slopAlert && slopAlert.visible && !isOpen && (
           <motion.div
-            initial={{ opacity: 0, y: -8, scale: 0.94 }}
+            initial={{ opacity: 0, y: -8, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -8, scale: 0.94 }}
+            exit={{ opacity: 0, y: -8, scale: 0.96 }}
             transition={SPRING}
             style={{ top: slopAlert.top, right: slopAlert.right }}
-            className="fixed z-[2147483638] font-sans select-none"
+            className="fixed z-[2147483635] flex items-center gap-2 rounded-2xl border border-red-500/50 bg-[#140B0E] px-3 py-2 text-xs text-red-100 shadow-2xl"
           >
-            <div className="flex items-center gap-1.5 rounded-full border border-red-500/60 bg-red-950 px-3 py-1.5 text-xs font-semibold text-red-100 shadow-[0_8px_30px_rgba(239,68,68,0.35)]">
-              <AlertTriangle className="h-3.5 w-3.5 text-red-400" />
-              <button
-                type="button"
-                onClick={handleWhipSlop}
-                className="hover:underline"
-              >
-                抓到 {slopAlert.detection.count} 处敷衍，一键鞭尸重写
-              </button>
-              <button
-                type="button"
-                aria-label="忽略敷衍提醒"
-                onClick={() => {
-                  const latest = adapter.findAssistantMessages().at(-1);
-                  const txt = (latest?.innerText || '').trim();
-                  dismissedSlopSigRef.current = `${txt.slice(0, 48)}::${slopAlert.detection.count}`;
-                  setSlopAlert(null);
-                }}
-                className="ml-1 rounded-full px-1 text-[10px] text-red-300/80 hover:bg-red-500/20 hover:text-white"
-              >
-                ✕
-              </button>
-            </div>
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-400" />
+            <span className="max-w-[200px] truncate font-medium">
+              抓到 AI 敷衍（{slopAlert.detection.matches[0]?.phrase ?? '偷懒敷衍'}）
+            </span>
+            <button
+              type="button"
+              onClick={handleWhipSlop}
+              className="whitespace-nowrap rounded-lg bg-red-500 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-red-400"
+            >
+              重写它
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                dismissedSlopSigRef.current = `${slopAlert.detection.matches.map((m) => m.phrase).join(',')}::${slopAlert.detection.count}`;
+                setSlopAlert(null);
+              }}
+              className="px-1 text-red-300/80 hover:text-white"
+              aria-label="忽略"
+            >
+              ✕
+            </button>
           </motion.div>
         )}
       </AnimatePresence>
 
+      {/* Bottom-Right Floating Dock (SHA-256 Locked Nudge Bubble + Thermometer + Draggable Trigger) */}
       <div
-        style={{
-          right: collapsedToEdge && !isOpen ? 0 : dockPos.right,
-          bottom: dockPos.bottom,
-        }}
-        className="fixed z-[2147483640] font-sans select-none"
+        style={{ right: dockPos.right, bottom: dockPos.bottom }}
+        className="fixed z-[2147483640] flex flex-col items-end gap-2 select-none"
       >
-        {/* Passive Jargon Radar (< 16ms) */}
         <AnimatePresence>
-          {passiveRadar.cards.length > 0 && !isOpen && (
-            <motion.div
-              initial={{ opacity: 0, y: 10, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 6, scale: 0.96 }}
-              transition={SPRING}
-              className={`mb-2.5 ml-auto w-[360px] max-w-[calc(100vw-24px)] rounded-2xl border p-2.5 shadow-xl ${
-                isDark
-                  ? 'border-violet-400/35 bg-[#09090B] text-zinc-100'
-                  : 'border-violet-300 bg-white text-zinc-900'
-              }`}
-            >
-              <div
-                className={`mb-1.5 flex items-center justify-between text-[11px] font-semibold ${
-                  isDark ? 'text-violet-300' : 'text-violet-800'
-                }`}
-              >
-                <span>
-                  🧠 黑话雷达命中「{passiveRadar.triggerWord}」· 点卡片融入
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setPassiveRadar({ cards: [] })}
-                  className="text-[10px] opacity-70 hover:opacity-100"
-                >
-                  ✕
-                </button>
-              </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {passiveRadar.cards.map((card) => (
-                  <button
-                    key={card.id}
-                    type="button"
-                    onClick={() => handlePassiveJargonInject(card)}
-                    className={`rounded-xl border p-2 text-left transition ${
-                      isDark
-                        ? 'border-white/10 bg-white/[0.04] hover:border-violet-400/60 hover:bg-violet-500/15'
-                        : 'border-violet-200 bg-violet-50 hover:border-violet-400 hover:bg-violet-100'
-                    }`}
-                  >
-                    <div className="text-[11px] font-bold">{card.term}</div>
-                    <div
-                      className={`mt-0.5 line-clamp-2 text-[10px] leading-snug ${
-                        isDark ? 'text-zinc-400' : 'text-zinc-600'
-                      }`}
-                    >
-                      {card.plainExplain}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Smart Sniffer Floating Bubble */}
-        <AnimatePresence>
-          {sniffBubble && passiveRadar.cards.length === 0 && !isOpen && (
+          {sniffBubble && !isOpen && !collapsedToEdge && (
             <motion.button
               type="button"
               initial={{ opacity: 0, y: 10, scale: 0.94 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 6, scale: 0.94 }}
+              exit={{ opacity: 0, y: 6, scale: 0.96 }}
               transition={SPRING}
-              onClick={openPanel}
-              className={`mb-2.5 ml-auto block max-w-[300px] rounded-2xl border px-3.5 py-2 text-left text-xs font-medium shadow-xl transition ${
+              onClick={() => openPanel(true)}
+              className={`max-w-[288px] cursor-pointer rounded-2xl border px-3.5 py-2 text-left text-xs font-medium shadow-xl transition hover:-translate-y-0.5 ${
                 isDark
-                  ? 'border-amber-400/40 bg-[#09090B] text-amber-200 hover:border-amber-400/70'
-                  : 'border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                  ? 'border-amber-400/50 bg-[#0B0B0E] text-amber-200 hover:border-amber-300'
+                  : 'border-amber-500 bg-white text-amber-950 hover:bg-amber-50'
               }`}
             >
               {sniffBubble}
@@ -730,613 +747,1006 @@ export const DeluluOverlay: React.FC<Props> = ({ adapter }) => {
           )}
         </AnimatePresence>
 
-        {/* Streamlined Input-First Extension Panel */}
-        <AnimatePresence>
-          {isOpen && (
-            <motion.div
-              key="delulu-panel"
-              initial={{ opacity: 0, y: 18, scale: 0.96 }}
-              animate={{
-                opacity: 1,
-                y: 0,
-                scale: 1,
-                x: isXqc && xqcShakeKey > 0 ? [0, -5, 5, -3, 3, 0] : 0,
-              }}
-              exit={{ opacity: 0, y: 14, scale: 0.96 }}
-              transition={{
-                ...SPRING,
-                x: { type: 'tween', duration: 0.34, ease: 'easeInOut' },
-              }}
-              className={`mb-3 w-[440px] max-w-[calc(100vw-24px)] overflow-hidden rounded-2xl border ${surfaceClass} ${
-                isXqc
-                  ? 'ring-1 ring-red-500/60 shadow-[0_0_40px_rgba(239,68,68,0.28)]'
-                  : isDark
-                    ? 'shadow-[0_20px_60px_rgba(0,0,0,0.6)]'
-                    : 'shadow-[0_20px_50px_rgba(15,23,42,0.22)]'
-              }`}
-            >
-              {/* 1. Compact Header */}
-              <div
-                className={`flex items-center justify-between border-b px-4 py-3 ${dividerClass}`}
-              >
-                <div className="flex items-center gap-2">
-                  <Sparkles
-                    className={`h-4 w-4 ${isDark ? 'text-amber-300' : 'text-amber-600'}`}
-                  />
-                  <span className="text-sm font-semibold tracking-tight">
-                    DeluluPrompt
-                  </span>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                      isDark
-                        ? 'bg-white/10 text-zinc-300'
-                        : 'bg-zinc-100 text-zinc-600'
-                    }`}
-                  >
-                    {adapter.name}
-                  </span>
-                  {activeVariant && (
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                        isDark
-                          ? 'bg-amber-400/15 text-amber-300'
-                          : 'bg-amber-100 text-amber-900'
-                      }`}
-                    >
-                      {TRACK_LABELS[activeVariant.result.track]}轨道
-                    </span>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsOpen(false)}
-                  className={`rounded-lg px-2 py-1 text-xs font-medium transition ${
-                    isDark
-                      ? 'text-zinc-400 hover:bg-white/10 hover:text-zinc-100'
-                      : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900'
-                  }`}
-                >
-                  ESC
-                </button>
-              </div>
-
-              {/* 2. Monitored Original Input from Host Page */}
-              <div className={`border-b px-4 py-3 ${dividerClass}`}>
-                <div className="mb-1.5 flex items-center justify-between text-[11px]">
-                  <span
-                    className={`font-medium ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}
-                  >
-                    {hasLiveInput
-                      ? '已读取输入框原话'
-                      : '输入框暂时为空 · 可直接在这里输入'}
-                  </span>
-                  {effectiveInput && (
-                    <span
-                      className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                        inputRisk.score >= 70
-                          ? isDark
-                            ? 'border-red-500/40 bg-red-500/15 text-red-300'
-                            : 'border-red-300 bg-red-50 text-red-700'
-                          : isDark
-                            ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'
-                            : 'border-amber-300 bg-amber-50 text-amber-900'
-                      }`}
-                    >
-                      原话敷衍风险 {inputRisk.score}% → 3%
-                    </span>
-                  )}
-                </div>
-                <textarea
-                  rows={2}
-                  value={sourceText}
-                  onChange={(e) => setSourceText(e.target.value)}
-                  placeholder="先在网页输入框打一句话，或直接在这里输入你的真实需求…"
-                  className={`w-full resize-none rounded-xl border px-3 py-2 text-xs leading-relaxed outline-none transition ${
-                    isDark
-                      ? 'border-white/10 bg-white/[0.04] text-zinc-100 placeholder:text-zinc-500 focus:border-amber-400/50'
-                      : 'border-zinc-200 bg-zinc-50 text-zinc-900 placeholder:text-zinc-400 focus:border-amber-500 focus:bg-white'
-                  }`}
-                />
-              </div>
-
-              {/* 3. HERO Final Wish Prompt + 3 Compact Style Reference Templates */}
-              <div className="space-y-2.5 px-4 py-3">
-                {!effectiveInput ? (
-                  <div
-                    className={`rounded-xl border border-dashed p-5 text-center text-xs ${
-                      isDark
-                        ? 'border-white/15 text-zinc-400'
-                        : 'border-zinc-300 text-zinc-600'
-                    }`}
-                  >
-                    在上方或聊天输入框里写一句你的真实问题，这里会立刻为你生成{' '}
-                    <strong>可直接发送的最终许愿式提示词</strong>。
-                  </div>
-                ) : (
-                  <>
-                    <div
-                      className={`rounded-2xl border p-3 transition ${
-                        isXqc
-                          ? isDark
-                            ? 'border-red-500/60 bg-red-500/10'
-                            : 'border-red-400 bg-red-50'
-                          : isDark
-                            ? 'border-amber-400/55 bg-amber-400/[0.07]'
-                            : 'border-amber-400 bg-amber-50'
-                      }`}
-                    >
-                      <div className="mb-1.5 flex items-center justify-between gap-1 text-[11px]">
-                        <span
-                          className={`inline-flex items-center gap-1 font-bold ${
-                            isXqc
-                              ? isDark
-                                ? 'text-red-300'
-                                : 'text-red-800'
-                              : isDark
-                                ? 'text-amber-300'
-                                : 'text-amber-900'
-                          }`}
-                        >
-                          <Sparkles className="h-3.5 w-3.5" />
-                          <span>
-                            {effectiveInput && isMetaBotRequest(effectiveInput)
-                              ? `🤖 Bot 系统提示词`
-                              : `最终许愿式提示词（${activeVariant?.title}）`}
-                          </span>
-                        </span>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={discovering}
-                            onClick={() => void handleDiscoverBlindspots(blindspots.length > 0)}
-                            className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition ${
-                              isDark
-                                ? 'border-amber-400/40 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25'
-                                : 'border-amber-500/60 bg-amber-100 text-amber-950 hover:bg-amber-200'
-                            }`}
-                          >
-                            {discovering ? (
-                              <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                            ) : (
-                              <Radar className="h-2.5 w-2.5" />
-                            )}
-                            <span>
-                              {blindspots.length > 0 ? '换一批引导' : '引导许愿'}
-                            </span>
-                          </button>
-                          {customFinalPrompt !== null && (
-                            <button
-                              type="button"
-                              onClick={() => setCustomFinalPrompt(null)}
-                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] ${
-                                isDark
-                                  ? 'text-zinc-300 hover:bg-white/10'
-                                  : 'text-zinc-700 hover:bg-black/5'
-                              }`}
-                            >
-                              <RotateCcw className="h-2.5 w-2.5" />
-                              还原
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {blindspots.length > 0 && (
-                        <div className="mb-2 space-y-1.5">
-                          {scopeSummary && (
-                            <div
-                              className={`rounded-md border px-2 py-1 text-[10px] ${
-                                isDark
-                                  ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-200'
-                                  : 'border-emerald-400 bg-emerald-50 text-emerald-900'
-                              }`}
-                            >
-                              🎯 {scopeSummary}
-                            </div>
-                          )}
-                          <div className="grid grid-cols-2 gap-1">
-                            {blindspots.map((card) => {
-                              const picked = selectedBlindspotIds.includes(card.id);
-                              return (
-                                <button
-                                  key={card.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedBlindspotIds((prev) =>
-                                      prev.includes(card.id)
-                                        ? prev.filter((x) => x !== card.id)
-                                        : [...prev, card.id]
-                                    );
-                                    setCustomFinalPrompt(null);
-                                  }}
-                                  className={`rounded-lg border px-2 py-1 text-left text-[10px] transition ${
-                                    picked
-                                      ? isDark
-                                        ? 'border-amber-400 bg-amber-400/20 text-amber-50'
-                                        : 'border-amber-500 bg-amber-200 text-amber-950 font-semibold'
-                                      : isDark
-                                        ? 'border-white/10 bg-black/30 text-zinc-300'
-                                        : 'border-zinc-200 bg-white text-zinc-700'
-                                  }`}
-                                >
-                                  <div className="flex items-center justify-between font-bold">
-                                    <span className="truncate">{card.tag}</span>
-                                    {picked && <Check className="h-2.5 w-2.5 shrink-0" />}
-                                  </div>
-                                  <div className="line-clamp-1 opacity-90">{card.title}</div>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-                      <textarea
-                        rows={6}
-                        value={finalPromptText}
-                        onChange={(e) => setCustomFinalPrompt(e.target.value)}
-                        className={`w-full resize-none rounded-lg p-2.5 text-[11px] leading-relaxed outline-none ${
-                          isDark
-                            ? 'bg-black/40 text-zinc-50 focus:ring-1 focus:ring-amber-400/40'
-                            : 'bg-white text-zinc-900 border border-amber-200 focus:ring-1 focus:ring-amber-500/40'
-                        }`}
-                      />
-                    </div>
-
-                    <div>
-                      <div
-                        className={`mb-1.5 text-[10px] ${
-                          isDark ? 'text-zinc-500' : 'text-zinc-500'
-                        }`}
-                      >
-                        参考风格模板 · 点选即时切换上方成品
-                      </div>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {variants.map((variant) => {
-                          const selected = variant.id === selectedVariantId;
-                          return (
-                            <button
-                              key={variant.id}
-                              type="button"
-                              onClick={() => handleSelectVariant(variant.id)}
-                              className={`rounded-xl border px-2 py-1.5 text-left transition ${
-                                selected
-                                  ? variant.id === 'xqc'
-                                    ? isDark
-                                      ? 'border-red-500/70 bg-red-500/15 text-red-100'
-                                      : 'border-red-500 bg-red-100 text-red-950 font-semibold'
-                                    : variant.id === 'potato'
-                                      ? isDark
-                                        ? 'border-amber-400/70 bg-amber-400/15 text-amber-100'
-                                        : 'border-amber-500 bg-amber-100 text-amber-950 font-semibold'
-                                      : isDark
-                                        ? 'border-violet-400/70 bg-violet-500/15 text-violet-100'
-                                        : 'border-violet-500 bg-violet-100 text-violet-950 font-semibold'
-                                  : isDark
-                                    ? 'border-white/10 bg-white/[0.03] text-zinc-300'
-                                    : 'border-zinc-200 bg-zinc-50 text-zinc-700'
-                              }`}
-                            >
-                              <div className="text-[11px] font-bold">
-                                {variant.emoji} {variant.title.replace('版', '')}
-                              </div>
-                              <div
-                                className={`text-[10px] ${
-                                  isDark ? 'text-zinc-400' : 'text-zinc-600'
-                                }`}
-                              >
-                                {variant.badge}
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {/* 4. Optional Collapsible Presets Drawer (Hidden by Default!) */}
-              <div className={`border-t ${dividerClass}`}>
-                <button
-                  type="button"
-                  onClick={() => setShowPresetsDrawer((v) => !v)}
-                  className={`flex w-full items-center justify-between px-4 py-2 text-[11px] font-medium transition ${
-                    isDark
-                      ? 'text-zinc-400 hover:bg-white/[0.03] hover:text-zinc-200'
-                      : 'text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900'
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <SlidersHorizontal className="h-3.5 w-3.5" />
-                    <span>
-                      更多预设与微调（土豆姐胶囊 / 作弊码 / 黑话）
-                      {(capsule || selectedJargon.length > 0) && ' · 已启用'}
-                    </span>
-                  </span>
-                  {showPresetsDrawer ? (
-                    <ChevronUp className="h-3.5 w-3.5" />
-                  ) : (
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  )}
-                </button>
-
-                <AnimatePresence>
-                  {showPresetsDrawer && (
-                    <motion.div
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: 'auto', opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      transition={SPRING}
-                      className="overflow-hidden"
-                    >
-                      <div className="space-y-2.5 px-4 pb-3 pt-1">
-                        {/* Optional Scenario Capsules */}
-                        <div className="flex flex-wrap gap-1.5">
-                          {SCENARIO_CAPSULES.map((item) => {
-                            const active = capsule === item.id;
-                            return (
-                              <button
-                                key={item.id}
-                                type="button"
-                                onClick={() => handleCapsuleClick(item.id)}
-                                className={`rounded-full border px-2.5 py-1 text-[10px] font-medium transition ${
-                                  active
-                                    ? isDark
-                                      ? 'border-amber-400/60 bg-amber-400/15 text-amber-200'
-                                      : 'border-amber-500 bg-amber-100 text-amber-950 font-semibold'
-                                    : isDark
-                                      ? 'border-white/10 bg-white/[0.04] text-zinc-300'
-                                      : 'border-zinc-200 bg-zinc-50 text-zinc-700'
-                                }`}
-                              >
-                                {item.emoji} {item.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        {/* Optional Cheat Code Flags */}
-                        <div className="flex flex-wrap gap-1.5">
-                          {CHEAT_CODES.map((cheat) => {
-                            const active = cheatCodes.includes(cheat.id);
-                            return (
-                              <button
-                                key={cheat.id}
-                                type="button"
-                                onClick={() => handleCheatToggle(cheat.id)}
-                                className={`rounded-md border px-2 py-1 text-[10px] font-medium transition ${
-                                  active
-                                    ? isDark
-                                      ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-200'
-                                      : 'border-emerald-500 bg-emerald-50 text-emerald-900 font-semibold'
-                                    : isDark
-                                      ? 'border-white/10 bg-white/[0.03] text-zinc-400'
-                                      : 'border-zinc-200 bg-zinc-50 text-zinc-700'
-                                }`}
-                              >
-                                {cheat.emoji} {cheat.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        {/* Quick Domain Jargon */}
-                        <div className="flex flex-wrap gap-1.5">
-                          {jargonCards.map((card) => {
-                            const picked = selectedJargon.includes(card.term);
-                            return (
-                              <button
-                                key={card.id}
-                                type="button"
-                                onClick={() => handleJargonToggle(card.term)}
-                                className={`rounded-md border px-2 py-1 text-[10px] font-medium transition ${
-                                  picked
-                                    ? isDark
-                                      ? 'border-violet-400 bg-violet-500/20 text-violet-100'
-                                      : 'border-violet-500 bg-violet-100 text-violet-950 font-semibold'
-                                    : isDark
-                                      ? 'border-white/10 bg-white/[0.03] text-zinc-400'
-                                      : 'border-zinc-200 bg-white text-zinc-700'
-                                }`}
-                              >
-                                {picked ? '✓ ' : '+ '}
-                                {card.term}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-
-              {/* 5. Clean Primary Action Bar */}
-              <div
-                className={`flex items-center justify-between gap-2 border-t px-4 py-3 ${dividerClass} ${
-                  isDark ? 'bg-white/[0.02]' : 'bg-zinc-50'
-                }`}
-              >
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={!activeVariant}
-                    onClick={() => void handleCopyVariant()}
-                    title="复制当前选中版本"
-                    className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-medium transition disabled:opacity-40 ${
-                      isDark
-                        ? 'border-white/15 bg-white/5 text-zinc-200 hover:bg-white/10'
-                        : 'border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100'
-                    }`}
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                    <span>复制</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!activeVariant}
-                    onClick={handleSharePoster}
-                    title="生成 3:4 战报海报"
-                    className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-medium transition disabled:opacity-40 ${
-                      isDark
-                        ? 'border-white/15 bg-white/5 text-zinc-200 hover:bg-white/10'
-                        : 'border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100'
-                    }`}
-                  >
-                    <Camera className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={!activeVariant}
-                    onClick={() => {
-                      setBoost((b) => b + 1);
-                      playDeluluSound(
-                        isXqc ? 'xqc' : 'inject',
-                        settings.soundEnabled
-                      );
-                    }}
-                    className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-medium transition disabled:opacity-40 ${
-                      isDark
-                        ? 'border-white/15 bg-white/5 text-zinc-200 hover:bg-white/10'
-                        : 'border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-100'
-                    }`}
-                  >
-                    <Dices className="h-3.5 w-3.5" />
-                    <span>再狠一点</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!activeVariant}
-                    onClick={() => void handleReplaceIntoInput()}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-zinc-950 shadow-sm transition disabled:opacity-40 ${
-                      isXqc
-                        ? 'bg-red-400 hover:bg-red-300'
-                        : 'bg-amber-400 hover:bg-amber-300'
-                    }`}
-                  >
-                    <Zap className="h-3.5 w-3.5 fill-zinc-950 text-zinc-950" />
-                    <span>替换到输入框</span>
-                  </button>
-                </div>
-              </div>
-
-              {toast && (
-                <div
-                  className={`py-1.5 text-center text-[11px] font-medium ${
-                    isDark
-                      ? 'bg-emerald-500/20 text-emerald-200'
-                      : 'bg-emerald-100 text-emerald-900'
-                  }`}
-                >
-                  {toast}
-                </div>
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Bottom-Right Cluster: Zero-Obstruction Draggable Trigger or Edge Tab */}
-        {collapsedToEdge && !isOpen ? (
-          <button
+        {collapsedToEdge ? (
+          <motion.button
             type="button"
-            title="展开 DeluluPrompt（⌘K）"
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
             onClick={() => {
               setCollapsedToEdge(false);
               persistDock(dockPos, false);
             }}
-            className={`flex items-center gap-1 rounded-l-full border border-r-0 py-2 pl-2.5 pr-1.5 text-xs font-semibold shadow-lg transition hover:pr-2.5 ${
+            title="展开 DeluluPrompt"
+            className={`flex h-10 w-10 items-center justify-center rounded-full border shadow-xl ${
               isDark
-                ? 'border-amber-400/45 bg-[#09090B] text-amber-300'
-                : 'border-amber-500/60 bg-white text-amber-700'
+                ? 'border-amber-400/50 bg-[#0B0B0E] text-amber-300'
+                : 'border-amber-500 bg-white text-amber-700'
             }`}
           >
-            <Sparkles className="h-3.5 w-3.5" />
-          </button>
+            <Sparkles className="h-4 w-4" />
+          </motion.button>
         ) : (
-          <div className="flex items-center justify-end gap-1.5">
-            <AnimatePresence>
-              {risk.score > 0 && (
-                <motion.div
-                  initial={{ opacity: 0, x: 8 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: 8 }}
-                  transition={SPRING}
-                  className={`overflow-hidden rounded-full border px-2.5 py-1.5 text-[11px] font-semibold ${riskColor}`}
+          <div className="flex items-center gap-2">
+            {hasLiveInput && !isOpen && (
+              <motion.button
+                type="button"
+                initial={{ opacity: 0, scale: 0.9 }}
+                animate={{ opacity: 1, scale: 1 }}
+                onClick={() => openPanel(false)}
+                className={`flex flex-col gap-1 rounded-2xl border px-3 py-1.5 text-[11px] font-semibold transition ${riskColor}`}
+              >
+                <div className="flex items-center gap-1.5 whitespace-nowrap">
+                  <Flame className="h-3.5 w-3.5 shrink-0" />
+                  <span>敷衍风险：{risk.score}%</span>
+                </div>
+                <div
+                  className={`h-1 w-24 overflow-hidden rounded-full ${
+                    isDark ? 'bg-white/15' : 'bg-zinc-200'
+                  }`}
                 >
-                  <div className="flex items-center gap-1.5">
-                    <Flame className="h-3 w-3" />
-                    <span>敷衍风险：{risk.score}%</span>
-                  </div>
-                  <div className="mt-1 h-[2px] w-full overflow-hidden rounded-full bg-black/15">
-                    <motion.div
-                      className={`h-full ${riskBarFill}`}
-                      animate={{ width: `${risk.score}%` }}
-                      transition={SPRING}
-                    />
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${riskBarColor}`}
+                    style={{ width: `${Math.max(8, risk.score)}%` }}
+                  />
+                </div>
+              </motion.button>
+            )}
 
             <div
               onPointerDown={handleDockPointerDown}
-              className={`delulu-breathe flex items-center rounded-full border transition ${
+              className={`delulu-breathe flex items-center rounded-full border shadow-xl transition ${
                 isDark
-                  ? 'border-amber-400/40 bg-[#09090B] text-amber-200 hover:border-amber-400/75'
-                  : 'border-amber-500/50 bg-white text-zinc-900 shadow-lg hover:border-amber-600'
+                  ? 'border-amber-400/45 bg-[#0B0B0E] text-amber-200'
+                  : 'border-amber-500 bg-white text-zinc-900'
               }`}
             >
               <span
-                title="按住拖动位置（避开网页按钮）"
-                className="cursor-grab pl-2 pr-0.5 py-2 opacity-50 hover:opacity-100 active:cursor-grabbing"
+                title="按住拖动位置"
+                className="flex cursor-grab items-center pl-2.5 pr-1 py-2 opacity-60 hover:opacity-100 active:cursor-grabbing"
               >
-                <GripVertical className="h-3 w-3" />
+                <GripVertical className="h-3.5 w-3.5" />
               </span>
-
               <button
                 type="button"
                 onClick={() => {
                   if (dragStateRef.current?.moved) return;
                   if (isOpen) setIsOpen(false);
-                  else openPanel();
+                  else openPanel(false);
                 }}
-                className="flex items-center gap-1.5 py-2 pl-1 pr-2 text-xs font-semibold"
+                className="flex items-center gap-1.5 py-2 pr-2 text-xs font-bold whitespace-nowrap"
               >
-                <Sparkles
-                  className={`h-3.5 w-3.5 ${isDark ? 'text-amber-300' : 'text-amber-600'}`}
-                />
+                <Sparkles className="h-3.5 w-3.5 text-amber-400" />
                 <span>妄想一下</span>
-                <span
-                  className={`rounded px-1 py-0.5 text-[10px] font-medium ${
+                <kbd
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                     isDark
                       ? 'bg-white/10 text-zinc-300'
-                      : 'bg-zinc-100 text-zinc-600'
+                      : 'bg-zinc-100 text-zinc-700'
                   }`}
                 >
                   ⌘K
-                </span>
+                </kbd>
               </button>
-
               <button
                 type="button"
-                title="贴边收起（永不遮挡按钮）"
+                title="收起到侧边"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setIsOpen(false);
                   setCollapsedToEdge(true);
                   persistDock(dockPos, true);
                 }}
-                className="border-l border-current/15 py-2 pl-1.5 pr-2 opacity-60 hover:opacity-100"
+                className={`border-l py-2 pl-1.5 pr-2.5 opacity-60 transition hover:opacity-100 ${
+                  isDark ? 'border-white/15' : 'border-zinc-200'
+                }`}
               >
-                <ChevronRight className="h-3 w-3" />
+                <ChevronRight className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
         )}
       </div>
-    </>
+
+      {/* Main Universal 3-Stage Modal Panel */}
+      <AnimatePresence>
+        {isOpen && (
+          <div className="fixed inset-0 z-[2147483645] flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.14 }}
+              onClick={() => setIsOpen(false)}
+              className="absolute inset-0 bg-black/60 backdrop-blur-[2px]"
+            />
+
+            <motion.div
+              initial={{ opacity: 0, y: 12, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 10, scale: 0.97 }}
+              transition={SPRING}
+              className={`relative z-10 flex w-full max-w-[600px] flex-col overflow-hidden rounded-3xl border ${panelSurface}`}
+            >
+              {/* Header */}
+              <div
+                className={`flex items-center justify-between border-b px-5 py-3.5 ${dividerClass}`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Sparkles className="h-4 w-4 shrink-0 text-amber-400" />
+                  <span className="text-sm font-bold tracking-tight whitespace-nowrap">
+                    DeluluPrompt
+                  </span>
+                  <span
+                    className={`rounded-md px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${
+                      isDark
+                        ? 'bg-white/10 text-zinc-300'
+                        : 'bg-zinc-100 text-zinc-700'
+                    }`}
+                  >
+                    {adapter.name}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <a
+                    href={`${WEB_ORIGIN}/library`}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="打开许愿典籍库"
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition ${iconBtn(
+                      false
+                    )}`}
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    <span>典籍库</span>
+                  </a>
+                  <button
+                    type="button"
+                    title="最近许愿记录"
+                    onClick={() => toggleSubView('history')}
+                    className={`inline-flex items-center justify-center rounded-lg border p-1.5 transition ${iconBtn(
+                      stage === 'history'
+                    )}`}
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    title="身份底色与模式"
+                    onClick={() => toggleSubView('settings')}
+                    className={`inline-flex items-center justify-center rounded-lg border p-1.5 transition ${iconBtn(
+                      stage === 'settings'
+                    )}`}
+                  >
+                    <Settings className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsOpen(false)}
+                    className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition ${subtleText} hover:opacity-100`}
+                  >
+                    ESC
+                  </button>
+                </div>
+              </div>
+
+              {/* STAGE 1: UNIVERSAL INPUT */}
+              {stage === 'input' && (
+                <div className="space-y-4 p-5">
+                  <div>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className={`text-xs font-semibold ${subtleText}`}>
+                        说人话就行，写下你真正想让 AI 搞定的事
+                      </span>
+                      {effectiveInput && (
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap ${
+                            inputRisk.score >= 70
+                              ? isDark
+                                ? 'bg-red-500/20 text-red-300'
+                                : 'bg-red-100 text-red-800'
+                              : inputRisk.score >= 40
+                                ? isDark
+                                  ? 'bg-amber-500/20 text-amber-300'
+                                  : 'bg-amber-100 text-amber-900'
+                                : isDark
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          原话敷衍风险 {inputRisk.score}%
+                        </span>
+                      )}
+                    </div>
+                    <textarea
+                      autoFocus
+                      rows={4}
+                      value={sourceText}
+                      onChange={(e) => setSourceText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                          e.preventDefault();
+                          void runCompile();
+                        }
+                      }}
+                      placeholder="例如：帮我设计一个 SEO/GEO 增长方案 / 把这份周报改成老板一眼拍板的版本 / 写一个自动化 Agent Skill..."
+                      className={`w-full resize-none rounded-2xl border p-3.5 text-sm leading-relaxed outline-none transition ${
+                        isDark
+                          ? 'border-white/15 bg-[#141419] text-zinc-100 placeholder:text-zinc-500 focus:border-amber-400/70'
+                          : 'border-zinc-300 bg-zinc-50 text-zinc-900 placeholder:text-zinc-400 focus:border-amber-500'
+                      }`}
+                    />
+                  </div>
+
+                  {/* Page Sense Status Bar + Transparent Inspector (C: Intent + B: Skeleton + A: Trust) */}
+                  <div className={`rounded-2xl border p-2.5 text-xs ${cardSurface}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        {activeSenseSnapshot && !activeSenseSnapshot.blockedReason ? (
+                          <>
+                            <Eye className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                            <span className="truncate font-semibold">
+                              已感知：{activeSenseSnapshot.host} · {activeSenseSnapshot.intentLabel}
+                            </span>
+                            <span
+                              className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                isDark
+                                  ? 'bg-white/10 text-zinc-300'
+                                  : 'bg-zinc-200 text-zinc-700'
+                              }`}
+                            >
+                              ~{activeSenseSnapshot.estimatedTokens} tok
+                            </span>
+                            {activeSenseSnapshot.redactedCount > 0 && (
+                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400">
+                                <ShieldCheck className="h-3 w-3" />
+                                已脱敏 {activeSenseSnapshot.redactedCount}
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <EyeOff className="h-3.5 w-3.5 shrink-0 opacity-60" />
+                            <span className={`truncate ${subtleText}`}>
+                              {liveSnapshot?.blockedReason || '已停止感知本页'}
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        {activeSenseSnapshot && !activeSenseSnapshot.blockedReason ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setShowSenseInspector((v) => !v)}
+                              className={`rounded-lg border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition ${secondaryBtn}`}
+                            >
+                              {showSenseInspector ? '收起预览' : '读了什么'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setAttachSense((v) => !v)}
+                              className={`rounded-lg px-2 py-0.5 text-[11px] font-bold whitespace-nowrap transition ${
+                                attachSense
+                                  ? 'bg-amber-400 text-zinc-950'
+                                  : secondaryBtn
+                              }`}
+                            >
+                              {attachSense ? '附带现场 ✓' : '不附带'}
+                            </button>
+                          </>
+                        ) : (
+                          isHostSenseDisabled && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const nextHosts = await toggleSenseHost(currentHost);
+                                setSettings((s) => ({
+                                  ...s,
+                                  pageSenseEnabled: true,
+                                  disabledSenseHosts: nextHosts,
+                                }));
+                                refreshLiveSense();
+                                showToast('已恢复感知本页');
+                              }}
+                              className={`rounded-lg border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${secondaryBtn}`}
+                            >
+                              恢复感知
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Opt-in Cross-Tab Sensed Pages (captured via Popup activeTab) */}
+                    {settings.sensedPages.length > 0 && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-2">
+                        <span className={`text-[10px] font-medium ${subtleText}`}>
+                          跨页引用：
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCrossTabId(null)}
+                          className={`rounded-lg border px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap transition ${
+                            selectedCrossTabId === null
+                              ? 'border-amber-400 bg-amber-400/15 text-amber-300'
+                              : secondaryBtn
+                          }`}
+                        >
+                          当前页
+                        </button>
+                        {settings.sensedPages.slice(0, 3).map((page) => {
+                          const picked = selectedCrossTabId === page.id;
+                          return (
+                            <button
+                              key={page.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedCrossTabId(picked ? null : page.id);
+                                setAttachSense(true);
+                              }}
+                              className={`inline-flex max-w-[160px] items-center gap-1 truncate rounded-lg border px-2 py-0.5 text-[10px] font-semibold transition ${
+                                picked
+                                  ? 'border-amber-400 bg-amber-400/15 text-amber-300'
+                                  : secondaryBtn
+                              }`}
+                            >
+                              <Globe className="h-2.5 w-2.5 shrink-0" />
+                              <span className="truncate">
+                                {page.host} · {page.intentLabel}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Expandable Transparent Context Inspector */}
+                    {showSenseInspector &&
+                      activeSenseSnapshot &&
+                      !activeSenseSnapshot.blockedReason && (
+                        <div className="mt-2.5 space-y-2 border-t border-white/10 pt-2.5 text-[11px]">
+                          <div className={subtleText}>
+                            {activeSenseSnapshot.l0Meta}
+                          </div>
+                          {activeSenseSnapshot.l3Focus && (
+                            <div
+                              className={`rounded-xl border px-2.5 py-1.5 ${
+                                isDark
+                                  ? 'border-amber-400/30 bg-amber-400/10 text-amber-200'
+                                  : 'border-amber-500/40 bg-amber-50 text-amber-950'
+                              }`}
+                            >
+                              {activeSenseSnapshot.l3Focus}
+                            </div>
+                          )}
+                          <pre
+                            className={`max-h-[120px] overflow-y-auto whitespace-pre-wrap rounded-xl border p-2.5 font-sans text-[11px] leading-relaxed ${
+                              isDark
+                                ? 'border-white/10 bg-black/40 text-zinc-300'
+                                : 'border-zinc-200 bg-white text-zinc-700'
+                            }`}
+                          >
+                            {activeSenseSnapshot.l1Skeleton || '（无额外骨架文本）'}
+                          </pre>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className={`text-[10px] ${subtleText}`}>
+                              {activeSenseSnapshot.omittedCount > 0
+                                ? `为控成本已自动折叠 ${activeSenseSnapshot.omittedCount} 段低信号内容`
+                                : '已按意图提取高信号骨架'}
+                            </span>
+                            {selectedCrossTabId === null && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const nextHosts = await toggleSenseHost(currentHost);
+                                  setSettings((s) => ({
+                                    ...s,
+                                    disabledSenseHosts: nextHosts,
+                                  }));
+                                  setShowSenseInspector(false);
+                                  showToast(`已停止感知 ${currentHost}`);
+                                }}
+                                className="text-[11px] font-semibold text-red-400 hover:text-red-300 whitespace-nowrap"
+                              >
+                                停止感知此站点
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                  </div>
+
+                  {/* Subtle 1-line Personal Identity Pill */}
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => toggleSubView('settings')}
+                      className={`inline-flex max-w-full items-center gap-1.5 truncate rounded-full border px-3 py-1 transition ${
+                        settings.userProfile
+                          ? isDark
+                            ? 'border-amber-400/35 bg-amber-400/10 text-amber-200 hover:bg-amber-400/15'
+                            : 'border-amber-500/50 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                          : isDark
+                            ? 'border-white/10 bg-white/[0.03] text-zinc-400 hover:text-zinc-200'
+                            : 'border-zinc-200 bg-zinc-100 text-zinc-600 hover:text-zinc-900'
+                      }`}
+                    >
+                      <User className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">
+                        {settings.userProfile
+                          ? `身份底色：${settings.userProfile}`
+                          : '设定你的身份与品味底色（一次填写，每次静默注入）'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Recent 3 Wishes Quick-Restore */}
+                  {settings.history.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className={`text-[11px] font-medium ${subtleText}`}>
+                        最近许愿
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {settings.history.slice(0, 3).map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => restoreHistoryItem(item)}
+                            className={`max-w-[180px] truncate rounded-xl border px-2.5 py-1 text-[11px] transition ${secondaryBtn}`}
+                          >
+                            {item.input}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Footer Actions: 1 Secondary + 1 Single Primary CTA */}
+                  <div className="flex items-center justify-end gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={!effectiveInput}
+                      onClick={() => void handleDiscoverBlindspots(false)}
+                      className={`inline-flex items-center gap-1.5 rounded-2xl border px-4 py-2.5 text-xs font-semibold whitespace-nowrap transition disabled:cursor-not-allowed disabled:opacity-45 ${secondaryBtn}`}
+                    >
+                      <Radar className="h-3.5 w-3.5" />
+                      <span>引导许愿</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!effectiveInput}
+                      onClick={() => void runCompile()}
+                      className={`inline-flex items-center gap-1.5 rounded-2xl px-5 py-2.5 text-xs whitespace-nowrap transition disabled:cursor-not-allowed disabled:opacity-45 ${primaryBtn}`}
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>一键许愿</span>
+                      <kbd className="rounded bg-black/15 px-1.5 py-0.5 text-[10px] font-bold text-zinc-950">
+                        ⌘↵
+                      </kbd>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* STAGE 2: UNIVERSAL AI BLINDSPOT DISCOVERY */}
+              {stage === 'blindspots' && (
+                <div className="space-y-4 p-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setStage('input')}
+                      className={`inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap ${subtleText} hover:opacity-100`}
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      <span>改原话</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={discovering}
+                      onClick={() => void handleDiscoverBlindspots(true)}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition disabled:opacity-50 ${secondaryBtn}`}
+                    >
+                      <RefreshCw
+                        className={`h-3 w-3 ${discovering ? 'animate-spin' : ''}`}
+                      />
+                      <span>换一批视角</span>
+                    </button>
+                  </div>
+
+                  {scopeSummary && (
+                    <div
+                      className={`rounded-xl border px-3 py-2 text-xs font-medium ${
+                        isDark
+                          ? 'border-amber-400/30 bg-amber-400/10 text-amber-200'
+                          : 'border-amber-500/40 bg-amber-50 text-amber-950'
+                      }`}
+                    >
+                      {scopeSummary}
+                    </div>
+                  )}
+
+                  {discovering ? (
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      {[0, 1, 2, 3].map((i) => (
+                        <div
+                          key={i}
+                          className={`h-[96px] animate-pulse rounded-2xl border p-3.5 ${cardSurface}`}
+                        >
+                          <div
+                            className={`h-3 w-20 rounded ${
+                              isDark ? 'bg-white/10' : 'bg-zinc-200'
+                            }`}
+                          />
+                          <div
+                            className={`mt-2.5 h-3.5 w-5/6 rounded ${
+                              isDark ? 'bg-white/15' : 'bg-zinc-300'
+                            }`}
+                          />
+                          <div
+                            className={`mt-2 h-3 w-2/3 rounded ${
+                              isDark ? 'bg-white/10' : 'bg-zinc-200'
+                            }`}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      {blindspots.map((card) => {
+                        const selected = selectedBlindspotIds.includes(card.id);
+                        return (
+                          <button
+                            key={card.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedBlindspotIds((prev) =>
+                                prev.includes(card.id)
+                                  ? prev.filter((id) => id !== card.id)
+                                  : [...prev, card.id]
+                              );
+                              playDeluluSound('pop', settings.soundEnabled);
+                            }}
+                            className={`flex flex-col items-start rounded-2xl border p-3.5 text-left transition ${
+                              selected
+                                ? isDark
+                                  ? 'border-amber-400 bg-amber-400/12 text-zinc-50'
+                                  : 'border-amber-600 bg-amber-50 text-zinc-950'
+                                : `${cardSurface} hover:border-amber-400/50`
+                            }`}
+                          >
+                            <div className="flex w-full items-center justify-between gap-2">
+                              <span
+                                className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                                  selected
+                                    ? isDark
+                                      ? 'bg-amber-400 text-zinc-950'
+                                      : 'bg-amber-600 text-white'
+                                    : isDark
+                                      ? 'bg-white/10 text-zinc-300'
+                                      : 'bg-zinc-200 text-zinc-700'
+                                }`}
+                              >
+                                {card.tag}
+                              </span>
+                              {selected && (
+                                <Check className="h-3.5 w-3.5 text-amber-500" />
+                              )}
+                            </div>
+                            <div className="mt-2 text-xs font-bold leading-snug">
+                              {card.title}
+                            </div>
+                            <div
+                              className={`mt-1 text-[11px] leading-relaxed ${subtleText}`}
+                            >
+                              {card.why}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={discovering}
+                      onClick={() =>
+                        void runCompile({ useSelectedBlindspots: false })
+                      }
+                      className={`rounded-2xl border px-3.5 py-2.5 text-xs font-medium whitespace-nowrap transition ${secondaryBtn}`}
+                    >
+                      跳过直出
+                    </button>
+                    <button
+                      type="button"
+                      disabled={discovering}
+                      onClick={() =>
+                        void runCompile({ useSelectedBlindspots: true })
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-2xl px-5 py-2.5 text-xs whitespace-nowrap transition disabled:opacity-50 ${primaryBtn}`}
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>
+                        融合生成终稿（已选 {selectedBlindspotIds.length}）
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* STAGE 3: RESULT EDITOR WITH SHIMMER TIER SWITCHING */}
+              {stage === 'result' && (
+                <div className="space-y-3.5 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setStage('input')}
+                      className={`inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap ${subtleText} hover:opacity-100`}
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      <span>改原话</span>
+                    </button>
+
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap ${
+                          isDark
+                            ? 'border-white/15 bg-white/[0.05] text-zinc-300'
+                            : 'border-zinc-300 bg-zinc-100 text-zinc-700'
+                        }`}
+                      >
+                        {ENGINE_LABELS[resultEngine]}
+                      </span>
+
+                      <div
+                        className={`flex items-center rounded-xl p-0.5 ${
+                          isDark ? 'bg-white/[0.07]' : 'bg-zinc-200'
+                        }`}
+                      >
+                        {TIER_OPTIONS.map((tier) => {
+                          const active = activeLevel === tier.id;
+                          return (
+                            <button
+                              key={tier.id}
+                              type="button"
+                              disabled={generating}
+                              onClick={() =>
+                                void runCompile({
+                                  levelOverride: tier.id,
+                                  boostOverride: 0,
+                                  useSelectedBlindspots:
+                                    selectedBlindspotIds.length > 0,
+                                })
+                              }
+                              className={`rounded-lg px-2.5 py-1 text-[11px] font-bold whitespace-nowrap transition ${
+                                active
+                                  ? 'bg-amber-400 text-zinc-950 shadow-sm'
+                                  : isDark
+                                    ? 'text-zinc-300 hover:text-white'
+                                    : 'text-zinc-700 hover:text-zinc-950'
+                              }`}
+                            >
+                              {tier.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Editable Result Area with Non-Destructive Shimmer Overlay */}
+                  <div className="relative">
+                    <textarea
+                      rows={11}
+                      value={resultText}
+                      onChange={(e) => setResultText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleReplaceIntoInput();
+                        }
+                      }}
+                      className={`w-full resize-y rounded-2xl border p-4 text-[13px] leading-relaxed outline-none transition ${
+                        isDark
+                          ? 'border-white/15 bg-[#141419] text-zinc-100 focus:border-amber-400/70'
+                          : 'border-zinc-300 bg-zinc-50 text-zinc-900 focus:border-amber-500'
+                      } ${generating ? 'opacity-35' : 'opacity-100'}`}
+                    />
+
+                    {generating && (
+                      <div
+                        className={`absolute inset-0 flex flex-col items-center justify-center gap-2.5 rounded-2xl border backdrop-blur-[1px] ${
+                          isDark
+                            ? 'border-amber-400/40 bg-[#0B0B0E]/75 text-amber-200'
+                            : 'border-amber-500/50 bg-white/85 text-amber-900'
+                        }`}
+                      >
+                        <Loader2 className="h-5 w-5 animate-spin text-amber-400" />
+                        <span className="text-xs font-semibold">
+                          正在以【
+                          {activeLevel === 'mild'
+                            ? '克制'
+                            : activeLevel === 'xqc'
+                              ? '狂暴'
+                              : '100×'}
+                          】强度编译完整提示词...
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Result Footer Actions */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={generating || !resultText.trim()}
+                        onClick={() => void handleCopyResult()}
+                        className={`inline-flex items-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold whitespace-nowrap transition disabled:opacity-45 ${secondaryBtn}`}
+                      >
+                        {copied ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-500" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        <span>{copied ? '已复制' : '仅复制'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={generating || !effectiveInput}
+                        onClick={() =>
+                          void runCompile({
+                            levelOverride: activeLevel,
+                            boostOverride: boostCount + 1,
+                            useSelectedBlindspots:
+                              selectedBlindspotIds.length > 0,
+                          })
+                        }
+                        className={`inline-flex items-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-xs font-semibold whitespace-nowrap transition disabled:opacity-45 ${secondaryBtn}`}
+                      >
+                        <Dices className="h-3.5 w-3.5" />
+                        <span>
+                          再狠一点{boostCount > 0 ? ` ×${boostCount}` : ''}
+                        </span>
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={generating || !resultText.trim()}
+                      onClick={() => void handleReplaceIntoInput()}
+                      className={`inline-flex items-center gap-1.5 rounded-2xl px-5 py-2.5 text-xs whitespace-nowrap transition disabled:cursor-not-allowed disabled:opacity-45 ${primaryBtn}`}
+                    >
+                      <Zap className="h-3.5 w-3.5" />
+                      <span>替换到输入框</span>
+                      <kbd className="rounded bg-black/15 px-1.5 py-0.5 text-[10px] font-bold text-zinc-950">
+                        ⌘↵
+                      </kbd>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* SUB-VIEW: RECENT HISTORY */}
+              {stage === 'history' && (
+                <div className="space-y-3 p-5">
+                  <div className="flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={() => setStage(prevStage)}
+                      className={`inline-flex items-center gap-1 text-xs font-medium ${subtleText} hover:opacity-100`}
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      <span>返回</span>
+                    </button>
+                    {settings.history.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await clearExtensionHistory();
+                          setSettings((s) => ({ ...s, history: [] }));
+                          showToast('已清空记录');
+                        }}
+                        className={`inline-flex items-center gap-1 text-xs ${subtleText} hover:text-red-400`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>清空</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {settings.history.length === 0 ? (
+                    <div
+                      className={`rounded-2xl border py-10 text-center text-xs ${cardSurface} ${subtleText}`}
+                    >
+                      暂无许愿记录
+                    </div>
+                  ) : (
+                    <div className="max-h-[320px] space-y-2 overflow-y-auto pr-1">
+                      {settings.history.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => restoreHistoryItem(item)}
+                          className={`flex w-full flex-col gap-1 rounded-2xl border p-3 text-left transition hover:border-amber-400/60 ${cardSurface}`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-xs font-bold">
+                              {item.input}
+                            </span>
+                            <span
+                              className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                isDark
+                                  ? 'bg-white/10 text-zinc-300'
+                                  : 'bg-zinc-200 text-zinc-700'
+                              }`}
+                            >
+                              {item.level === 'mild'
+                                ? '克制'
+                                : item.level === 'xqc'
+                                  ? '狂暴'
+                                  : '100×'}
+                            </span>
+                          </div>
+                          <div
+                            className={`line-clamp-2 text-[11px] leading-relaxed ${subtleText}`}
+                          >
+                            {item.output}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* SUB-VIEW: INLINE QUICK SETTINGS */}
+              {stage === 'settings' && (
+                <div className="space-y-4 p-5">
+                  <div className="flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={() => setStage(prevStage)}
+                      className={`inline-flex items-center gap-1 text-xs font-medium ${subtleText} hover:opacity-100`}
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      <span>返回</span>
+                    </button>
+                    <span className={`text-xs font-semibold ${subtleText}`}>
+                      快速设置
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold">
+                      我的身份与品味底色（一次填写，每次许愿静默注入）
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={profileDraft}
+                        onChange={(e) => setProfileDraft(e.target.value)}
+                        placeholder="例如：独立设计师、追求克制高级审美、反感空话套话"
+                        className={`w-full rounded-xl border px-3 py-2 text-xs outline-none ${
+                          isDark
+                            ? 'border-white/15 bg-[#141419] text-zinc-100 placeholder:text-zinc-500 focus:border-amber-400/70'
+                            : 'border-zinc-300 bg-zinc-50 text-zinc-900 placeholder:text-zinc-400 focus:border-amber-500'
+                        }`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleSaveInlineSettings(
+                            { userProfile: profileDraft.trim() },
+                            '身份底色已保存 ✓'
+                          )
+                        }
+                        className={`shrink-0 rounded-xl px-4 py-2 text-xs whitespace-nowrap ${primaryBtn}`}
+                      >
+                        保存
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="mb-1.5 text-xs font-semibold">默认强度模式</div>
+                    <div
+                      className={`grid grid-cols-4 gap-1 rounded-xl p-1 ${
+                        isDark ? 'bg-white/[0.06]' : 'bg-zinc-200'
+                      }`}
+                    >
+                      {MODE_OPTIONS.map((opt) => {
+                        const active = (settings.sceneMode || 'auto') === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() =>
+                              void handleSaveInlineSettings(
+                                { sceneMode: opt.id },
+                                `已切至【${opt.label}】模式`
+                              )
+                            }
+                            className={`rounded-lg py-1.5 text-xs font-semibold transition ${
+                              active
+                                ? 'bg-amber-400 text-zinc-950'
+                                : isDark
+                                  ? 'text-zinc-300 hover:text-white'
+                                  : 'text-zinc-700 hover:text-zinc-950'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div
+                    className={`flex items-center justify-between rounded-2xl border px-3.5 py-2.5 ${cardSurface}`}
+                  >
+                    <span className="text-xs font-semibold">轻触感音效</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleSaveInlineSettings({
+                          soundEnabled: !settings.soundEnabled,
+                        })
+                      }
+                      className={`h-5 w-9 rounded-full transition ${
+                        settings.soundEnabled ? 'bg-amber-400' : 'bg-zinc-600'
+                      }`}
+                    >
+                      <span
+                        className={`block h-4 w-4 rounded-full bg-zinc-950 transition-transform ${
+                          settings.soundEnabled ? 'translate-x-4' : 'translate-x-0.5'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  <div
+                    className={`flex items-center justify-between rounded-2xl border px-3.5 py-2.5 text-xs ${cardSurface}`}
+                  >
+                    <span className={subtleText}>
+                      个人 AI 接口（BYOK）与激活码请在右上角插件图标中配置
+                    </span>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        settings.byok.enabled && settings.byok.apiKey
+                          ? 'bg-emerald-500/20 text-emerald-400'
+                          : isDark
+                            ? 'bg-white/10 text-zinc-300'
+                            : 'bg-zinc-200 text-zinc-700'
+                      }`}
+                    >
+                      {settings.byok.enabled && settings.byok.apiKey
+                        ? '个人 AI 已就绪'
+                        : '云端/本地引擎'}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Toast */}
+              <AnimatePresence>
+                {toast && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 6 }}
+                    className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full border border-amber-400/50 bg-[#0B0B0E] px-4 py-1.5 text-xs font-semibold text-amber-200 shadow-2xl whitespace-nowrap"
+                  >
+                    {toast}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 };

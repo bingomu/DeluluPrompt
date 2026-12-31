@@ -76,7 +76,12 @@ function buildLocalBlindspots(input: string, batchIdx: number): BlindspotCard[] 
 }
 
 export async function POST(request: Request) {
-  let body: { input?: string; excludeTitles?: string[]; batchIndex?: number } = {};
+  let body: {
+    input?: string;
+    userProfile?: string;
+    excludeTitles?: string[];
+    batchIndex?: number;
+  } = {};
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -108,14 +113,21 @@ export async function POST(request: Request) {
           ].join('\n')
         : '';
 
+    const profileHint = body.userProfile?.trim()
+      ? `【用户身份与品味底色】：${body.userProfile.trim()}（盲区维度请贴合该用户真实视角）`
+      : '';
+
     const discoverPrompt = [
       '你是 DeluluPrompt「精准意图理解 + 认知破壁雷达」。',
       '【第一步：精准读懂否定词与真实边界（最高优先级！）】仔细识别“不是 A 而是 B / 非 XX 而是 YY”，绝不允许被排除的词带偏。',
+      profileHint,
       `【第二步：按本轮 4 个透镜生成 4 张高度紧扣用户原话的盲区卡片】：1) ${lenses[0]}  2) ${lenses[1]}  3) ${lenses[2]}  4) ${lenses[3]}。`,
       '目标：挖出超出人类常规认知和现有最高值的维度。',
       excludeBlock,
       '严格只返回 JSON 对象：{"scopeSummary":"聚焦：... ｜ 排除：...","cards":[{"id":"1","tag":"透镜名","title":"<=20字具体方向","why":"<=36字大白话价值"}]}',
-    ].join('\n');
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     try {
       const res = await fetch(`${baseUrl}/chat/completions`, {

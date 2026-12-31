@@ -2,7 +2,16 @@
 
 import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, KeyRound, Sparkles, Zap } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Download,
+  Eye,
+  EyeOff,
+  KeyRound,
+  MessageCircle,
+  Sparkles,
+} from 'lucide-react';
 import { saveWebLicense } from '@/lib/webLicense';
 
 interface PricingModalProps {
@@ -10,18 +19,18 @@ interface PricingModalProps {
   onClose: () => void;
 }
 
+const AUTHOR_CONTACT =
+  process.env.NEXT_PUBLIC_AUTHOR_WECHAT || '在 GitHub / 朋友圈私信作者 @bingomu 获取 1v1 激活码';
+
 export const PricingModal: React.FC<PricingModalProps> = ({
   open,
   onClose,
 }) => {
-  const [cycle, setCycle] = useState<'monthly' | 'annual'>('monthly');
-  const [region, setRegion] = useState<'cn' | 'global'>('cn');
-  const [email, setEmail] = useState('');
-  const [loadingPlan, setLoadingPlan] = useState<string | null>(null);
-  const [recoverEmail, setRecoverEmail] = useState('');
-  const [recoverMsg, setRecoverMsg] = useState<string | null>(null);
-  const [showRecover, setShowRecover] = useState(false);
+  const [selectedPlan, setSelectedPlan] = useState<'pro' | 'geek'>('pro');
+  const [showContactCard, setShowContactCard] = useState(false);
+  const [copiedContact, setCopiedContact] = useState(false);
   const [activateKey, setActivateKey] = useState('');
+  const [showKeyText, setShowKeyText] = useState(false);
   const [activating, setActivating] = useState(false);
   const [activateMsg, setActivateMsg] = useState<{
     ok: boolean;
@@ -77,7 +86,10 @@ export const PricingModal: React.FC<PricingModalProps> = ({
       } else {
         setActivateMsg({
           ok: false,
-          text: data.error || data.reason || '激活码无效或格式不正确，请核对后重试。',
+          text:
+            data.error ||
+            data.reason ||
+            '激活码无效或格式不正确，请核对后重试。',
         });
       }
     } catch {
@@ -87,44 +99,18 @@ export const PricingModal: React.FC<PricingModalProps> = ({
     }
   };
 
-  const handleCheckout = async (plan: 'pro' | 'geek') => {
-    setLoadingPlan(plan);
-    try {
-      const res = await fetch('/api/billing/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          plan,
-          cycle: plan === 'geek' ? 'lifetime' : cycle,
-          region,
-          email: email.trim() || undefined,
-        }),
-      });
-      const data = (await res.json()) as { checkoutUrl?: string };
-      if (data.checkoutUrl) {
-        window.location.href = data.checkoutUrl;
-      }
-    } finally {
-      setLoadingPlan(null);
-    }
+  const handleRequestKey = (plan: 'pro' | 'geek') => {
+    setSelectedPlan(plan);
+    setShowContactCard(true);
   };
 
-  const handleRecover = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setRecoverMsg(null);
-    const res = await fetch('/api/billing/recover', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: recoverEmail.trim() }),
-    });
-    const data = (await res.json()) as {
-      found?: boolean;
-      licenses?: Array<{ licenseKey: string; tier: string }>;
-    };
-    if (data.found && data.licenses && data.licenses.length > 0) {
-      setRecoverMsg(`已找回 Key：${data.licenses[0].licenseKey}`);
-    } else {
-      setRecoverMsg('未找到该邮箱对应的订单，请确认付款邮箱。');
+  const handleCopyContact = async () => {
+    try {
+      await navigator.clipboard.writeText(AUTHOR_CONTACT);
+      setCopiedContact(true);
+      window.setTimeout(() => setCopiedContact(false), 1800);
+    } catch {
+      // Ignore clipboard failure
     }
   };
 
@@ -146,104 +132,45 @@ export const PricingModal: React.FC<PricingModalProps> = ({
             onClick={(e) => e.stopPropagation()}
             className="glass-panel max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-3xl p-6 text-left shadow-2xl sm:p-8"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3">
               <div>
                 <h3 className="text-lg font-bold text-zinc-50 sm:text-xl">
-                  免注册 · 3 秒自动激活权益
+                  申请激活码 · 作者 1v1 人工发码
                 </h3>
                 <p className="mt-1 text-xs text-zinc-400">
-                  无需创建账号密码，支付后自动写入插件生效，单 Key 支持 3 台设备
+                  本期开放首批内测，不走自动扣费；联系作者 1v1 领取专属激活码，Mac / Windows / 网页典籍库三端通用
                 </p>
               </div>
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-lg px-2.5 py-1 text-xs text-zinc-400 hover:bg-white/10"
+                className="shrink-0 rounded-lg px-2.5 py-1 text-xs text-zinc-400 hover:bg-white/10 hover:text-zinc-100"
               >
                 关闭
               </button>
-            </div>
-
-            {/* Optional email + Payment Channel + Billing Cycle */}
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-2.5">
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="输入接收收据与找回 Key 的邮箱（可选）"
-                className="w-full max-w-[240px] rounded-xl border border-white/15 bg-black/40 px-3.5 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-amber-400/60 focus:outline-none"
-              />
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex rounded-full border border-white/10 bg-white/[0.03] p-1 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setRegion('cn')}
-                    className={`rounded-full border px-2.5 py-1 transition ${
-                      region === 'cn'
-                        ? 'border-white/20 bg-white/10 font-medium text-zinc-50'
-                        : 'border-transparent text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    微信/支付宝
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRegion('global')}
-                    className={`rounded-full border px-2.5 py-1 transition ${
-                      region === 'global'
-                        ? 'border-white/20 bg-white/10 font-medium text-zinc-50'
-                        : 'border-transparent text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    Card / Apple Pay
-                  </button>
-                </div>
-                <div className="inline-flex rounded-full border border-white/10 bg-white/[0.03] p-1 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setCycle('monthly')}
-                  className={`rounded-full border px-3 py-1 transition ${
-                    cycle === 'monthly'
-                      ? 'border-white/20 bg-white/10 font-medium text-zinc-50'
-                      : 'border-transparent text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  月付
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCycle('annual')}
-                  className={`rounded-full border px-3 py-1 transition ${
-                    cycle === 'annual'
-                      ? 'border-white/20 bg-white/10 font-medium text-zinc-50'
-                      : 'border-transparent text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  年付（省 30%）
-                </button>
-                </div>
-              </div>
             </div>
 
             {/* 3 Clear Tiers */}
             <div className="mt-5 grid gap-4 md:grid-cols-3">
               {/* Free */}
               <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5">
-                <div className="text-xs font-semibold text-zinc-400">Free</div>
+                <div className="text-xs font-semibold text-zinc-400">
+                  Free 体验版
+                </div>
                 <div className="mt-1 text-2xl font-bold text-zinc-100">¥0</div>
-                <p className="mt-1 text-[11px] text-zinc-400">免登录永久可用</p>
+                <p className="mt-1 text-[11px] text-zinc-400">免登录直接用</p>
                 <ul className="mt-4 space-y-2 text-xs text-zinc-300">
                   <li className="flex items-center gap-1.5">
-                    <Check className="h-3.5 w-3.5 text-emerald-400" />
-                    无限次本地极速引擎
+                    <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    网页端免费许愿 & 精选免费典籍
                   </li>
                   <li className="flex items-center gap-1.5">
-                    <Check className="h-3.5 w-3.5 text-emerald-400" />
-                    每日 5 次云端满血改写
+                    <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    客户端基础版下载体验
                   </li>
                   <li className="flex items-center gap-1.5">
-                    <Check className="h-3.5 w-3.5 text-emerald-400" />
-                    超额无缝降级不阻断
+                    <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    浏览器插件基础版可用
                   </li>
                 </ul>
               </div>
@@ -251,84 +178,150 @@ export const PricingModal: React.FC<PricingModalProps> = ({
               {/* Pro */}
               <div className="rounded-2xl border border-amber-400/50 bg-amber-400/[0.07] p-5 shadow-[0_0_40px_rgba(245,158,11,0.12)]">
                 <div className="flex items-center justify-between text-xs font-bold text-amber-300">
-                  <span>Pro 订阅</span>
+                  <span>Pro 内测激活码</span>
                   <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px]">
-                    最受欢迎
+                    推荐
                   </span>
                 </div>
                 <div className="mt-1 text-2xl font-bold text-zinc-50">
-                  {cycle === 'annual' ? '$49 / 年' : '$5.9 / 月'}
+                  1v1 申请
                 </div>
                 <p className="mt-1 text-[11px] text-amber-200/80">
-                  免配 Key · 无限次云端改写
+                  解锁全套皮肤 + 完整典籍库 + 个人 AI
                 </p>
                 <ul className="mt-4 space-y-2 text-xs text-zinc-200">
                   <li className="flex items-center gap-1.5">
-                    <Check className="h-3.5 w-3.5 text-amber-300" />
-                    免配 Key 无限次云端满血改写
+                    <Check className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                    Mac / Windows / 网页典籍库三端通用
                   </li>
                   <li className="flex items-center gap-1.5">
-                    <Check className="h-3.5 w-3.5 text-amber-300" />
-                    无限次敷衍雷达 & 黑话雷达
+                    <Check className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                    直连个人 DeepSeek / OpenAI Key
                   </li>
                   <li className="flex items-center gap-1.5">
-                    <Check className="h-3.5 w-3.5 text-amber-300" />
-                    单 Key 支持 3 台设备自动漫游
+                    <Check className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                    进作者私域内测群 · 新版优先体验
                   </li>
                 </ul>
                 <button
                   type="button"
-                  disabled={loadingPlan !== null}
-                  onClick={() => void handleCheckout('pro')}
-                  className="mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-400 py-2.5 text-xs font-bold text-zinc-950 transition hover:bg-amber-300 disabled:opacity-50"
+                  onClick={() => handleRequestKey('pro')}
+                  className="mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-400 py-2.5 text-xs font-bold text-zinc-950 transition hover:bg-amber-300"
                 >
-                  <Zap className="h-3.5 w-3.5 fill-zinc-950" />
-                  <span>
-                    {loadingPlan === 'pro' ? '正在拉起支付...' : '3 秒升级 Pro'}
-                  </span>
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  <span>联系作者申请 Pro 激活码</span>
                 </button>
               </div>
 
-              {/* Geek Lifetime */}
+              {/* Geek */}
               <div className="rounded-2xl border border-white/15 bg-white/[0.03] p-5">
                 <div className="text-xs font-semibold text-violet-300">
-                  Geek 终身买断
+                  Geek 极客内测版
                 </div>
                 <div className="mt-1 text-2xl font-bold text-zinc-100">
-                  $19 终身
+                  1v1 申请
                 </div>
                 <p className="mt-1 text-[11px] text-zinc-400">
-                  一次付费 · 自备 API Key (BYOK)
+                  自备 API Key (BYOK) · 零中转
                 </p>
                 <ul className="mt-4 space-y-2 text-xs text-zinc-300">
                   <li className="flex items-center gap-1.5">
-                    <Check className="h-3.5 w-3.5 text-violet-300" />
-                    终身解锁全部 Pro 交互能力
+                    <Check className="h-3.5 w-3.5 shrink-0 text-violet-300" />
+                    支持离线 HMAC 秒激活
                   </li>
                   <li className="flex items-center gap-1.5">
-                    <Check className="h-3.5 w-3.5 text-violet-300" />
-                    直连个人 OpenAI / DeepSeek Key
+                    <Check className="h-3.5 w-3.5 shrink-0 text-violet-300" />
+                    自定义任意 OpenAI 兼容接口
                   </li>
                   <li className="flex items-center gap-1.5">
-                    <Check className="h-3.5 w-3.5 text-violet-300" />
-                    零月费 · 隐私直连零中转
+                    <Check className="h-3.5 w-3.5 shrink-0 text-violet-300" />
+                    附赠 3 分钟 DeepSeek 配置教程
                   </li>
                 </ul>
                 <button
                   type="button"
-                  disabled={loadingPlan !== null}
-                  onClick={() => void handleCheckout('geek')}
-                  className="mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 py-2.5 text-xs font-semibold text-zinc-100 transition hover:bg-white/15 disabled:opacity-50"
+                  onClick={() => handleRequestKey('geek')}
+                  className="mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 py-2.5 text-xs font-semibold text-zinc-100 transition hover:bg-white/15"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  <span>
-                    {loadingPlan === 'geek' ? '正在拉起支付...' : '买断 Geek 终身版'}
-                  </span>
+                  <span>联系作者申请 Geek 激活码</span>
                 </button>
               </div>
             </div>
 
-            {/* Instant License Key Activation + Email Recovery */}
+            {/* 1v1 Contact Author Card */}
+            {showContactCard && (
+              <div className="mt-4 rounded-2xl border border-amber-400/40 bg-amber-400/[0.08] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-bold text-amber-200">
+                      正在申请：{selectedPlan === 'geek' ? 'Geek 极客版' : 'Pro 完整版'} 专属激活码
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-zinc-200">
+                      加作者微信或进内测群，备注「DeluluPrompt 激活码」，作者 1v1 发你专属 Key 并协助完成 3 分钟 DeepSeek 配置。
+                    </p>
+                    <div className="mt-2 inline-flex items-center gap-2 rounded-xl border border-white/15 bg-black/40 px-3 py-1.5 font-mono text-xs text-amber-200">
+                      <span>{AUTHOR_CONTACT}</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyContact()}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-zinc-950 transition hover:bg-amber-300"
+                    >
+                      {copiedContact ? (
+                        <Check className="h-3.5 w-3.5" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      <span>{copiedContact ? '已复制' : '复制联系方式'}</span>
+                    </button>
+                    <a
+                      href="https://github.com/bingomu/DeluluPrompt/issues/new?title=%E7%94%B3%E8%AF%B7+DeluluPrompt+%E5%86%85%E6%B5%8B%E6%BF%80%E6%B4%BB%E7%A0%81"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-semibold text-zinc-100 transition hover:bg-white/15"
+                    >
+                      <span>GitHub 留言申请</span>
+                    </a>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Direct Downloads Bar */}
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-white/[0.025] px-4 py-3 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-zinc-200">
+                <Download className="h-3.5 w-3.5 text-amber-300" />
+                <span>客户端与插件直下（v2.3.4）</span>
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href="/downloads/DeluluPrompt-2.3.4-arm64-native.dmg"
+                  download
+                  className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-white/15"
+                >
+                  macOS (.dmg · 783KB)
+                </a>
+                <a
+                  href="/downloads/DeluluPrompt-2.3.4-win-x64-portable.zip"
+                  download
+                  className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-white/15"
+                >
+                  Windows (.zip · 716KB)
+                </a>
+                <a
+                  href="/downloads/DeluluPrompt-Extension-v1.1.0.zip"
+                  download
+                  className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-white/15"
+                >
+                  浏览器插件 (.zip)
+                </a>
+              </div>
+            </div>
+
+            {/* Instant License Key Activation */}
             <div className="mt-5 space-y-3 border-t border-white/10 pt-4">
               <form
                 onSubmit={(e) => void handleActivateKey(e)}
@@ -339,12 +332,24 @@ export const PricingModal: React.FC<PricingModalProps> = ({
                   <span>已有激活码？</span>
                 </span>
                 <input
-                  type="password"
+                  type={showKeyText ? 'text' : 'password'}
                   value={activateKey}
                   onChange={(e) => setActivateKey(e.target.value)}
-                  placeholder="粘贴 DLP-PRO-... 或 DLP-GEEK-... 解锁全库"
-                  className="min-w-[220px] flex-1 rounded-xl border border-white/15 bg-black/40 px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-amber-400/60"
+                  placeholder="粘贴 DLP-PRO-... 或 DLP-GEEK-... 立刻解锁全库"
+                  className="min-w-[220px] flex-1 rounded-xl border border-white/15 bg-black/40 px-3 py-1.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-amber-400/60"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowKeyText((v) => !v)}
+                  aria-label="显示或隐藏激活码"
+                  className="rounded-xl border border-white/15 bg-white/5 p-1.5 text-zinc-300 hover:bg-white/10"
+                >
+                  {showKeyText ? (
+                    <EyeOff className="h-3.5 w-3.5" />
+                  ) : (
+                    <Eye className="h-3.5 w-3.5" />
+                  )}
+                </button>
                 <button
                   type="submit"
                   disabled={activating || !activateKey.trim()}
@@ -361,41 +366,6 @@ export const PricingModal: React.FC<PricingModalProps> = ({
                 >
                   {activateMsg.text}
                 </div>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setShowRecover((v) => !v)}
-                className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-zinc-200"
-              >
-                <span>忘记激活码？凭付款邮箱自助找回</span>
-              </button>
-
-              {showRecover && (
-                <form
-                  onSubmit={(e) => void handleRecover(e)}
-                  className="mt-3 flex flex-wrap items-center gap-2"
-                >
-                  <input
-                    type="email"
-                    required
-                    value={recoverEmail}
-                    onChange={(e) => setRecoverEmail(e.target.value)}
-                    placeholder="输入购买时填写的邮箱"
-                    className="rounded-xl border border-white/15 bg-black/40 px-3 py-1.5 text-xs text-zinc-100 outline-none focus:border-amber-400/60"
-                  />
-                  <button
-                    type="submit"
-                    className="rounded-xl bg-zinc-100 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-300"
-                  >
-                    找回 Key
-                  </button>
-                  {recoverMsg && (
-                    <span className="break-all text-xs text-emerald-300">
-                      {recoverMsg}
-                    </span>
-                  )}
-                </form>
               )}
             </div>
           </motion.div>

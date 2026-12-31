@@ -6,7 +6,7 @@ export default defineConfig({
     name: 'DeluluPrompt 妄想提示',
     description:
       '一键把你的大白话，升级为带百倍目标、安全底线与实证验收标准的顶级妄想式提示词。',
-    version: '0.8.3',
+    version: '1.1.0',
     icons: {
       16: 'icon/16.png',
       32: 'icon/32.png',
@@ -22,7 +22,7 @@ export default defineConfig({
         128: 'icon/128.png',
       },
     },
-    permissions: ['storage'],
+    permissions: ['storage', 'activeTab', 'scripting'],
     host_permissions: [
       'https://chatgpt.com/*',
       'https://chat.openai.com/*',
@@ -33,6 +33,7 @@ export default defineConfig({
       'https://www.doubao.com/*',
       'https://doubao.com/*',
       'http://localhost:4817/*',
+      'https://delulu.kitseed.app/*',
       'https://deluluprompt.com/*',
       'https://*.deluluprompt.com/*',
     ],

@@ -1,11 +1,16 @@
 import AppKit
 import ApplicationServices
 import Carbon
+import CryptoKit
 import Foundation
 import WebKit
 
-// MARK: - Persistent Settings Model
+// MARK: - Persistent Settings Model (Contract v2)
 struct DesktopSettings: Codable {
+  var schemaVersion: Int = 2
+  var updatedBy: String = "desktop"
+  var clientVersion: String = "2.3.4"
+  var installId: String = UUID().uuidString
   var enabled: Bool = false
   var provider: String = "deepseek"
   var baseUrl: String = "https://api.deepseek.com/v1"
@@ -16,6 +21,26 @@ struct DesktopSettings: Codable {
   var userProfile: String = ""
   var licenseKey: String = ""
   var licenseTier: String = "free"
+
+  init() {}
+
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    schemaVersion = (try? c.decode(Int.self, forKey: .schemaVersion)) ?? 1
+    updatedBy = (try? c.decode(String.self, forKey: .updatedBy)) ?? "desktop"
+    clientVersion = (try? c.decode(String.self, forKey: .clientVersion)) ?? "2.3.4"
+    installId = (try? c.decode(String.self, forKey: .installId)) ?? UUID().uuidString
+    enabled = (try? c.decode(Bool.self, forKey: .enabled)) ?? false
+    provider = (try? c.decode(String.self, forKey: .provider)) ?? "deepseek"
+    baseUrl = (try? c.decode(String.self, forKey: .baseUrl)) ?? "https://api.deepseek.com/v1"
+    apiKey = (try? c.decode(String.self, forKey: .apiKey)) ?? ""
+    model = (try? c.decode(String.self, forKey: .model)) ?? "deepseek-chat"
+    anchorRatio = (try? c.decode(Double.self, forKey: .anchorRatio)) ?? 0.5
+    showTopIsland = (try? c.decode(Bool.self, forKey: .showTopIsland)) ?? true
+    userProfile = (try? c.decode(String.self, forKey: .userProfile)) ?? ""
+    licenseKey = (try? c.decode(String.self, forKey: .licenseKey)) ?? ""
+    licenseTier = (try? c.decode(String.self, forKey: .licenseTier)) ?? "free"
+  }
 }
 
 enum IslandPhase: String {
@@ -115,8 +140,10 @@ private func carbonHotKeyHandler(
 
 // MARK: - Main Native App Delegate
 final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
-  private let appVersion = "2.3.3"
-  private let webOrigin = ProcessInfo.processInfo.environment["DELULU_WEB_ORIGIN"] ?? "http://localhost:4817"
+  private let appVersion = "2.3.4"
+  private let maxSupportedSchemaVersion = 2
+  private let webOrigin = ProcessInfo.processInfo.environment["DELULU_WEB_ORIGIN"] ?? "https://delulu.kitseed.app"
+  private let licenseSecret = ProcessInfo.processInfo.environment["DELULU_LICENSE_SECRET"] ?? "delulu-sandbox-license-secret-replace-in-prod"
 
   private var panel: IslandPanel!
   private var webView: WKWebView!
@@ -124,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
   private var hotKeyRef: EventHotKeyRef?
 
   private var settings = DesktopSettings()
+  private var readOnlyDegraded = false
   private var phase: IslandPhase = .dormant
   private var pinned = false
   private var lastFrontApp: NSRunningApplication?
@@ -143,11 +171,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     setupStatusItem()
     setupPanelAndWebView()
     registerGlobalHotKey()
+    observeFrontmostApp()
+    observeSystemLifecycle()
     positionPanel(animated: false)
     if settings.showTopIsland {
       panel.orderFrontRegardless()
     } else {
       panel.orderOut(nil)
+    }
+  }
+
+  private func observeFrontmostApp() {
+    captureFrontmostApp()
+    NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.didActivateApplicationNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] note in
+      guard let self = self,
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+            app.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
+      self.lastFrontApp = app
+    }
+  }
+
+  private func observeSystemLifecycle() {
+    NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.didWakeNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      self?.positionPanel(animated: false)
+    }
+    NotificationCenter.default.addObserver(
+      forName: NSApplication.didChangeScreenParametersNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      self?.positionPanel(animated: false)
     }
   }
 
@@ -168,18 +229,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     NSApp.mainMenu = mainMenu
   }
 
-  // MARK: - Settings Persistence
+  // MARK: - Settings Persistence (Route C: Strict Schema Guard)
   private func loadSettings() {
-    if let data = try? Data(contentsOf: settingsFileURL),
-       let decoded = try? JSONDecoder().decode(DesktopSettings.self, from: data) {
+    guard let data = try? Data(contentsOf: settingsFileURL) else { return }
+    if let rawObj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+       let fileSchema = rawObj["schemaVersion"] as? Int,
+       fileSchema > maxSupportedSchemaVersion {
+      // Route C: Unknown future schema version -> degrade to read-only, never overwrite newer config
+      readOnlyDegraded = true
+      return
+    }
+    if let decoded = try? JSONDecoder().decode(DesktopSettings.self, from: data) {
       settings = decoded
+      if settings.schemaVersion < maxSupportedSchemaVersion {
+        settings.schemaVersion = maxSupportedSchemaVersion
+        settings.updatedBy = "desktop"
+        settings.clientVersion = appVersion
+        persistSettings()
+      }
     }
   }
 
   private func persistSettings() {
+    if readOnlyDegraded { return }
+    settings.schemaVersion = maxSupportedSchemaVersion
+    settings.updatedBy = "desktop"
+    settings.clientVersion = appVersion
     if let data = try? JSONEncoder().encode(settings) {
       try? data.write(to: settingsFileURL, options: .atomic)
     }
+  }
+
+  private func cloudHeaders() -> [String: String] {
+    var hdrs: [String: String] = [
+      "X-Delulu-Client": "desktop",
+      "X-Delulu-Client-Version": appVersion,
+      "X-Delulu-Schema-Version": String(maxSupportedSchemaVersion),
+      "X-Delulu-Install-Id": settings.installId,
+    ]
+    if !settings.licenseKey.isEmpty {
+      hdrs["X-Delulu-License-Key"] = settings.licenseKey
+    }
+    return hdrs
   }
 
   // MARK: - Menu Bar Tray
@@ -463,13 +554,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
       NSPasteboard.general.clearContents()
       NSPasteboard.general.setString(text, forType: .string)
       setPhase(.dormant)
-      if AXIsProcessTrusted(), let prev = lastFrontApp {
-        prev.activate(options: [])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+      panel.resignKey()
+      NSApp.deactivate()
+
+      let trusted = AXIsProcessTrusted()
+      if trusted, let prev = lastFrontApp {
+        prev.activate(options: [.activateIgnoringOtherApps])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
           Self.sendCmdV()
         }
         resolveCall(id: id, result: ["ok": true])
       } else {
+        if !trusted {
+          let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+          _ = AXIsProcessTrustedWithOptions(opts)
+        } else if let prev = lastFrontApp {
+          prev.activate(options: [.activateIgnoringOtherApps])
+        }
         resolveCall(id: id, result: ["ok": true, "fallbackCopied": true])
       }
 
@@ -582,14 +683,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
   }
 
   private static func sendCmdV() {
-    let src = CGEventSource(stateID: .hidSystemState)
+    let src = CGEventSource(stateID: .combinedSessionState)
     let vKey: CGKeyCode = 9
     if let down = CGEvent(keyboardEventSource: src, virtualKey: vKey, keyDown: true),
        let up = CGEvent(keyboardEventSource: src, virtualKey: vKey, keyDown: false) {
       down.flags = .maskCommand
       up.flags = .maskCommand
-      down.post(tap: .cghidEventTap)
-      up.post(tap: .cghidEventTap)
+      down.post(tap: .cgSessionEventTap)
+      usleep(25_000)
+      up.post(tap: .cgSessionEventTap)
     }
   }
 
@@ -600,7 +702,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
       completion(nil, "Invalid URL")
       return
     }
-    var req = URLRequest(url: url, timeoutInterval: 45)
+    var req = URLRequest(url: url, timeoutInterval: 90)
     req.httpMethod = "POST"
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
     for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
@@ -639,9 +741,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }.resume()
   }
 
+  private func base64UrlEncode(_ data: Data) -> String {
+    return data.base64EncodedString()
+      .replacingOccurrences(of: "+", with: "-")
+      .replacingOccurrences(of: "/", with: "_")
+      .replacingOccurrences(of: "=", with: "")
+  }
+
+  private func base64UrlDecode(_ str: String) -> Data? {
+    var b64 = str
+      .replacingOccurrences(of: "-", with: "+")
+      .replacingOccurrences(of: "_", with: "/")
+    let rem = b64.count % 4
+    if rem > 0 { b64 += String(repeating: "=", count: 4 - rem) }
+    return Data(base64Encoded: b64)
+  }
+
+  /// Offline cryptographic HMAC-SHA256 verification matching packages/core/src/monetization.ts.
+  /// Allows friends to activate genuine keys immediately even without a cloud server.
+  private func verifyLicenseOffline(_ key: String) -> (ok: Bool, tier: String?, error: String?) {
+    let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let dotIdx = trimmed.lastIndex(of: "."), dotIdx > trimmed.startIndex else {
+      return (false, nil, "激活码格式无效，请检查是否完整复制")
+    }
+    let body = String(trimmed[..<dotIdx])
+    let providedSig = String(trimmed[trimmed.index(after: dotIdx)...])
+    guard body.hasPrefix("DLP-PRO-") || body.hasPrefix("DLP-GEEK-") else {
+      return (false, nil, "激活码前缀无效（应以 DLP-PRO- 或 DLP-GEEK- 开头）")
+    }
+
+    let symKey = SymmetricKey(data: Data(licenseSecret.utf8))
+    let mac = HMAC<SHA256>.authenticationCode(for: Data(body.utf8), using: symKey)
+    let expectedSig = base64UrlEncode(Data(mac))
+    guard providedSig == expectedSig else {
+      return (false, nil, "激活码签名无效，请核对后重试")
+    }
+
+    let encodedPayload: String
+    if body.hasPrefix("DLP-PRO-") {
+      encodedPayload = String(body.dropFirst("DLP-PRO-".count))
+    } else {
+      encodedPayload = String(body.dropFirst("DLP-GEEK-".count))
+    }
+    guard let payloadData = base64UrlDecode(encodedPayload),
+          let json = try? JSONSerialization.jsonObject(with: payloadData) as? [String: Any],
+          let tier = json["tier"] as? String,
+          let keyId = json["keyId"] as? String,
+          !keyId.isEmpty else {
+      return (false, nil, "激活码内容解析失败")
+    }
+    return (true, tier, nil)
+  }
+
   private func handleActivateLicense(callId: Int, key: String) {
     let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-    postJSON(urlStr: "\(webOrigin)/api/billing/activate", body: ["licenseKey": trimmed, "deviceId": Host.current().localizedName ?? "mac-native"]) { obj, err in
+    postJSON(urlStr: "\(webOrigin)/api/billing/activate", body: ["licenseKey": trimmed, "deviceId": Host.current().localizedName ?? "mac-native"], headers: cloudHeaders()) { obj, err in
       let isOk = (obj?["ok"] as? Bool) == true || (obj?["valid"] as? Bool) == true
       if let obj = obj, isOk {
         let licenseObj = obj["license"] as? [String: Any]
@@ -653,15 +807,98 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         self.settings.licenseTier = tier
         self.persistSettings()
         self.resolveCall(id: callId, result: ["ok": true, "tier": tier, "message": "已激活 \(tier.uppercased()) 权益"])
-      } else {
-        let reason = (obj?["error"] as? String) ?? err ?? "激活码无效，请核对后重试"
-        self.resolveCall(id: callId, result: ["ok": false, "tier": self.settings.licenseTier, "error": reason])
+        return
       }
+
+      // If server returned an explicit 4xx rejection, honor it; if server is unreachable, verify HMAC locally
+      if obj == nil {
+        let offline = self.verifyLicenseOffline(trimmed)
+        if offline.ok, let tier = offline.tier {
+          self.settings.licenseKey = trimmed
+          self.settings.licenseTier = tier
+          self.persistSettings()
+          self.resolveCall(id: callId, result: ["ok": true, "tier": tier, "message": "已离线验签激活 \(tier.uppercased()) 权益 ✓"])
+          return
+        }
+        self.resolveCall(id: callId, result: ["ok": false, "tier": self.settings.licenseTier, "error": offline.error ?? err ?? "激活码无效，请核对后重试"])
+        return
+      }
+
+      let reason = (obj?["error"] as? String) ?? err ?? "激活码无效，请核对后重试"
+      self.resolveCall(id: callId, result: ["ok": false, "tier": self.settings.licenseTier, "error": reason])
     }
   }
 
   private func handleDiscoverBlindspots(callId: Int, params: [String: Any]) {
-    postJSON(urlStr: "\(webOrigin)/api/blindspots", body: params) { obj, _ in
+    let input = (params["input"] as? String) ?? ""
+    let batchIndex = (params["batchIndex"] as? Int) ?? 0
+    let excluded = (params["excludeTitles"] as? [String]) ?? []
+
+    // 1. Personal BYOK blindspot discovery (parity with Extension)
+    if settings.enabled && !settings.apiKey.isEmpty && !input.isEmpty {
+      let base = settings.baseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+      let lenses = [
+        ["掀桌子方向", "核心能力上限", "体验/交互暗角", "防翻车与验收"],
+        ["效率数量级跃升", "二次复用自由度", "传播与惊艳钩子", "新手零摩擦上手"],
+        ["差异化护城河", "极端场景边界", "长期演进结构", "成本与收益杠杆"],
+      ][batchIndex % 3]
+      var sysLines = [
+        "你是 DeluluPrompt「精准意图理解 + 认知破壁雷达」。",
+        "先精准识别否定词（不是A而是B），绝不跑偏到被排除的内容；严格贴合用户自身领域。",
+        "按 4 个透镜生成 4 张盲区卡片：1) \(lenses[0]) 2) \(lenses[1]) 3) \(lenses[2]) 4) \(lenses[3])。",
+        "严格只返回 JSON：{\"scopeSummary\":\"聚焦：... ｜ 排除：...\",\"cards\":[{\"id\":\"1\",\"tag\":\"...\",\"title\":\"<=18字\",\"why\":\"<=32字\"}]}",
+      ]
+      if !settings.userProfile.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        sysLines.insert("用户背景：\(settings.userProfile)", at: 2)
+      }
+      if !excluded.isEmpty {
+        sysLines.insert("禁止重复：\(excluded.suffix(12).joined(separator: "；"))", at: 3)
+      }
+
+      postJSON(
+        urlStr: "\(base)/chat/completions",
+        body: [
+          "model": settings.model.isEmpty ? "deepseek-chat" : settings.model,
+          "temperature": 0.85,
+          "max_tokens": 800,
+          "messages": [
+            ["role": "system", "content": sysLines.joined(separator: "\n")],
+            ["role": "user", "content": input],
+          ],
+        ],
+        headers: ["Authorization": "Bearer \(settings.apiKey)"]
+      ) { obj, _ in
+        if let choices = obj?["choices"] as? [[String: Any]],
+           let msg = choices.first?["message"] as? [String: Any],
+           let raw = msg["content"] as? String,
+           let start = raw.firstIndex(of: "{"),
+           let end = raw.lastIndex(of: "}"),
+           let jsonData = String(raw[start...end]).data(using: .utf8),
+           let parsed = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
+           let cards = parsed["cards"] as? [[String: Any]],
+           !cards.isEmpty {
+          self.resolveCall(id: callId, result: [
+            "ok": true,
+            "source": "ai",
+            "scopeSummary": (parsed["scopeSummary"] as? String) ?? "",
+            "cards": cards,
+          ])
+          return
+        }
+        self.fallbackCloudBlindspots(callId: callId, params: params)
+      }
+      return
+    }
+
+    fallbackCloudBlindspots(callId: callId, params: params)
+  }
+
+  private func fallbackCloudBlindspots(callId: Int, params: [String: Any]) {
+    var payload = params
+    if !settings.userProfile.isEmpty {
+      payload["userProfile"] = settings.userProfile
+    }
+    postJSON(urlStr: "\(webOrigin)/api/blindspots", body: payload, headers: cloudHeaders()) { obj, _ in
       if let obj = obj, let cards = obj["cards"] as? [[String: Any]], !cards.isEmpty {
         self.resolveCall(id: callId, result: [
           "ok": true,
@@ -720,7 +957,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         body: [
           "model": settings.model.isEmpty ? "deepseek-chat" : settings.model,
           "temperature": level == "mild" ? 0.5 : 0.75,
-          "max_tokens": testOnly ? 8 : 2200,
+          "max_tokens": testOnly ? 8 : 6144,
           "messages": [
             ["role": "system", "content": sys],
             ["role": "user", "content": userPrompt],
@@ -739,10 +976,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
       return
     }
 
-    // Fallback to cloud /api/delulu
-    postJSON(urlStr: "\(webOrigin)/api/delulu", body: params) { obj, err in
+    // Fallback to cloud /api/delulu with full contract & license headers
+    var cloudBody = params
+    if !settings.userProfile.isEmpty {
+      cloudBody["userProfile"] = settings.userProfile
+    }
+    postJSON(urlStr: "\(webOrigin)/api/delulu", body: cloudBody, headers: cloudHeaders()) { obj, err in
       if let text = obj?["rewritten"] as? String {
-        self.resolveCall(id: callId, result: ["ok": true, "text": text, "engine": "cloud"])
+        let engineName = ((obj?["source"] as? String) == "local") ? "local" : "cloud"
+        self.resolveCall(id: callId, result: ["ok": true, "text": text, "engine": engineName])
       } else {
         self.resolveCall(id: callId, result: ["ok": false, "error": err ?? "Offline"])
       }

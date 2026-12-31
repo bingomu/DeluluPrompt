@@ -2194,11 +2194,44 @@ export const App: React.FC = () => {
                     </button>
                   </div>
 
-                  <div
-                    className="pt-0.5 text-[11px]"
-                    style={{ color: 'var(--dp-subtle)' }}
-                  >
-                    {t.apiSectionLabel}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px]">
+                    <span style={{ color: 'var(--dp-subtle)' }}>
+                      {t.apiSectionLabel}
+                    </span>
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const url = 'https://platform.deepseek.com/top_up';
+                          if (window.deluluDesktop?.openUpdateDownload) {
+                            void window.deluluDesktop.openUpdateDownload(url);
+                          } else {
+                            window.open(url, '_blank');
+                          }
+                        }}
+                        className="inline-flex items-center gap-0.5 font-medium underline-offset-2 hover:underline"
+                        style={{ color: 'var(--dp-accent)' }}
+                      >
+                        <span>DeepSeek 充值</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const url = 'https://platform.deepseek.com/api_keys';
+                          if (window.deluluDesktop?.openUpdateDownload) {
+                            void window.deluluDesktop.openUpdateDownload(url);
+                          } else {
+                            window.open(url, '_blank');
+                          }
+                        }}
+                        className="inline-flex items-center gap-0.5 font-medium underline-offset-2 hover:underline"
+                        style={{ color: 'var(--dp-accent)' }}
+                      >
+                        <span>获取 API Key</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </button>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-5 gap-1.5">

@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DeluluPrompt 妄想提示 · 3 分钟傻瓜化上手指南</title>
+  <style>
+    :root {
+      --bg: #0b0b0e;
+      --card: #15151a;
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --accent: #fbbf24;
+      --accent-dark: #09090b;
+      --ok: #34d399;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      padding: 36px 20px 64px;
+    }
+    .wrap { max-width: 760px; margin: 0 auto; }
+    .hero {
+      background: linear-gradient(135deg, rgba(251, 191, 36, 0.14), rgba(21, 21, 26, 0.95));
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      border-radius: 20px;
+      padding: 28px 28px 24px;
+      margin-bottom: 24px;
+    }
+    .badge {
+      display: inline-block;
+      background: rgba(251, 191, 36, 0.18);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    h1 { margin: 0 0 8px; font-size: 26px; letter-spacing: -0.02em; }
+    .sub { margin: 0; color: var(--muted); font-size: 14px; }
+    .step {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px 24px;
+      margin-bottom: 16px;
+    }
+    .step-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .num {
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: var(--accent-dark);
+      font-weight: 800;
+      font-size: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    h2 { margin: 0; font-size: 17px; }
+    p, li { font-size: 14px; color: #e4e4e7; }
+    ul, ol { margin: 8px 0 0; padding-left: 20px; }
+    li { margin-bottom: 6px; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 10px 16px;
+      border-radius: 12px;
+      transition: transform 0.12s ease, opacity 0.12s ease;
+    }
+    .btn:hover { opacity: 0.92; transform: translateY(-1px); }
+    .btn-primary { background: var(--accent); color: var(--accent-dark); }
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .tip {
+      margin-top: 12px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: rgba(52, 211, 153, 0.08);
+      border: 1px solid rgba(52, 211, 153, 0.25);
+      color: #a7f3d0;
+      font-size: 13px;
+    }
+    .warn {
+      margin-top: 12px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: rgba(251, 191, 36, 0.08);
+      border: 1px solid rgba(251, 191, 36, 0.28);
+      color: #fde68a;
+      font-size: 13px;
+    }
+    kbd {
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: #fff;
+    }
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+    .os-box {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .os-box h3 { margin: 0 0 8px; font-size: 14px; color: var(--accent); }
+    @media (max-width: 640px) { .split { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <span class="badge">DeluluPrompt 妄想提示 · v2.3.4</span>
+      <h1>3 分钟傻瓜化上手指南</h1>
+      <p class="sub">把你的大白话，一键变成超越人类认知上限的 100× 顶级 AI 提示词。支持 macOS 与 Windows。</p>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="num">1</span><h2>安装并首次打开</h2></div>
+      <div class="split">
+        <div class="os-box">
+          <h3>macOS（苹果电脑）</h3>
+          <ol>
+            <li>把 <strong>DeluluPrompt</strong> 拖进右侧 <strong>Applications（应用程序）</strong>。</li>
+            <li>去「应用程序」里双击打开。</li>
+            <li>若提示“无法验证开发者”：先点<strong>完成</strong> → 打开<strong>系统设置 → 隐私与安全性</strong> → 滑到底部点一次<strong>「仍要打开」</strong>（仅首次需要）。</li>
+          </ol>
+        </div>
+        <div class="os-box">
+          <h3>Windows 10 / 11</h3>
+          <ol>
+            <li>双击 <strong>DeluluPrompt-Setup.exe</strong>（或解压绿色版双击 <strong>DeluluPrompt.exe</strong>）。</li>
+            <li>若出现蓝色提示框，点<strong>更多信息 → 仍要运行</strong>即可。</li>
+            <li>安装完成后会自动在桌面生成快捷方式，无需任何系统权限设置。</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="num">2</span><h2>填入激活码（支持离线秒激活）</h2></div>
+      <ol>
+        <li>按快捷键呼出窗口：macOS 按 <kbd>⌥ Option</kbd> + <kbd>⇧ Shift</kbd> + <kbd>Space</kbd>；Windows 按 <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd>（或直接点屏幕顶部的小刘海）。</li>
+        <li>点击右上角齿轮图标 <strong>⚙️ 设置</strong>。</li>
+        <li>在 <strong>License Key 激活</strong> 输入框里粘贴你收到的激活码（以 <code>DLP-PRO-</code> 或 <code>DLP-GEEK-</code> 开头），点击 <strong>激活</strong>。</li>
+      </ol>
+      <div class="tip">✅ 激活成功后，即可解锁全部主题皮肤、收藏夹、身份底色注入与完整个人 AI 接口。</div>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="num">3</span><h2>配置 DeepSeek API Key（强烈推荐 · 10 元能用大半年）</h2></div>
+      <p>为了保证每次生成都是满血 6144 tokens 定制深度提示词，建议直接接入国产性价比之王 <strong>DeepSeek</strong>（单次许愿不到 1 分钱）：</p>
+      <div class="btn-row">
+        <a class="btn btn-primary" href="https://platform.deepseek.com/top_up" target="_blank" rel="noreferrer">1. 去 DeepSeek 充值（微信/支付宝 ¥10 起）↗</a>
+        <a class="btn btn-secondary" href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">2. 去 DeepSeek 创建 API Key ↗</a>
+      </div>
+      <ol style="margin-top: 14px;">
+        <li>点上方按钮登录 DeepSeek 开放平台，微信/支付宝充值 <strong>10 元</strong>（绝对够用大半年）。</li>
+        <li>进入「API keys」页面，点<strong>「创建 API key」</strong>，随便起个名字（如 <code>delulu</code>），立刻复制生成的 <code>sk-xxxx...</code> 密钥。</li>
+        <li>回到 DeluluPrompt 的 <strong>⚙️ 设置</strong> 页面：
+          <ul>
+            <li>服务商点选 <strong>DeepSeek</strong>（网址和模型 <code>deepseek-chat</code> 会自动填好，不用改）；</li>
+            <li>把刚才复制的 <code>sk-...</code> 粘贴进 <strong>API Key</strong> 输入框；</li>
+            <li>点底部 <strong>保存并测试连接</strong>，看到绿色成功提示即配置完毕！</li>
+          </ul>
+        </li>
+      </ol>
+      <div class="warn">💡 也完全支持 OpenAI / Kimi / Gemini 或任意中转站，在设置页一键切换即可。</div>
+    </div>
+
+    <div class="step">
+      <div class="step-head"><span class="num">4</span><h2>日常 2 秒丝滑用法</h2></div>
+      <ol>
+        <li>在任意聊天软件（ChatGPT / DeepSeek / Claude / 豆包 / Cursor / 微信）里，随时按 <kbd>⌥⇧Space</kbd>（Windows 按 <kbd>Alt+Shift+Space</kbd>）唤出。</li>
+        <li>直接说大白话（例如：<em>“帮我写一份让老板一眼拍板的 Q3 复盘”</em>）。</li>
+        <li>点 <strong>一键许愿</strong>（或点 <strong>引导许愿</strong> 让 AI 帮你挖出你没想到的盲区）。</li>
+        <li>点右下角 <strong>写入原输入框</strong>，提示词就会自动贴回你刚才的软件里，确认后直接发送！</li>
+      </ol>
+      <div class="tip">macOS 首次使用「写入原输入框」时，系统会弹窗请求辅助功能权限，在系统设置里勾选 <strong>DeluluPrompt</strong> 即可永久生效。Windows 免授权直接可用。</div>
+    </div>
+  </div>
+</body>
+</html>

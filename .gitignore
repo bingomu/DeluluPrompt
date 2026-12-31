@@ -28,4 +28,9 @@ __pycache__/
 .wxt/
 apps/desktop/release/
 apps/desktop/release-native/
+apps/desktop/release-win/
+apps/desktop/native-win/bin/
+apps/desktop/native-win/obj/
+apps/desktop/native-win/publish/
+release-keys/
 *.tsbuildinfo

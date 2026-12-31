@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DeluluPrompt Cross-Client Contract",
+  "schemaVersion": 2,
+  "minSupportedSchemaVersion": 1,
+  "maxSupportedSchemaVersion": 2,
+  "policy": {
+    "unknownSchemaVersion": "reject-and-degrade-readonly",
+    "unknownEnum": "reject-and-degrade-readonly",
+    "writeAttribution": ["updatedBy", "clientVersion", "schemaVersion"]
+  },
+  "clients": ["desktop", "extension", "web"],
+  "enums": {
+    "level": ["mild", "potato", "xqc"],
+    "tier": ["free", "pro", "geek"],
+    "engine": ["personal", "cloud", "local"]
+  },
+  "headers": {
+    "requiredOnCloudCalls": [
+      "X-Delulu-Client",
+      "X-Delulu-Client-Version",
+      "X-Delulu-Schema-Version",
+      "X-Delulu-Install-Id"
+    ],
+    "optionalAuth": ["X-Delulu-License-Key"]
+  },
+  "endpoints": {
+    "delulu": {
+      "path": "/api/delulu",
+      "requestFields": [
+        "input",
+        "level",
+        "userProfile",
+        "scopeSummary",
+        "selectedBlindspots",
+        "boostLevel"
+      ]
+    },
+    "blindspots": {
+      "path": "/api/blindspots",
+      "requestFields": [
+        "input",
+        "userProfile",
+        "excludeTitles",
+        "batchIndex"
+      ]
+    },
+    "activate": {
+      "path": "/api/billing/activate",
+      "requestFields": ["licenseKey", "deviceId"]
+    }
+  }
+}

@@ -1,0 +1,62 @@
+name: Build Desktop (macOS DMG + Windows EXE)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:core
+      - run: pnpm verify:contract
+      - run: bash apps/desktop/native-mac/build-native-dmg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeluluPrompt-macOS-arm64-DMG
+          path: apps/desktop/release-native/*.dmg
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:core
+      - run: pnpm --filter @deluluprompt/desktop exec vite build
+      - name: Publish Native WebView2 Windows App
+        shell: pwsh
+        run: |
+          dotnet publish apps/desktop/native-win/DeluluPrompt.csproj -c Release -r win-x64 --self-contained false -o apps/desktop/native-win/publish
+          Copy-Item -Recurse -Force apps/desktop/dist apps/desktop/native-win/publish/web
+          Copy-Item -Force "apps/desktop/assets/3分钟上手指南（点我打开）.html" apps/desktop/native-win/publish/
+          New-Item -ItemType Directory -Force -Path apps/desktop/release-win | Out-Null
+          Compress-Archive -Force -Path apps/desktop/native-win/publish/* -DestinationPath apps/desktop/release-win/DeluluPrompt-2.3.4-win-x64-portable.zip
+      - name: Build Windows Setup.exe via Inno Setup
+        shell: pwsh
+        run: |
+          iscc apps/desktop/native-win/installer.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeluluPrompt-Windows-x64
+          path: apps/desktop/release-win/*

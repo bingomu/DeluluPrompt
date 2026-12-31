@@ -15,6 +15,8 @@
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
     "verify:web": "node scripts/check-prompts.mjs && node scripts/audit-interactive-contrast.mjs && pnpm --filter @deluluprompt/web typecheck",
+    "verify:contract": "node scripts/verify-cross-client-contract.mjs && node scripts/verify-extension-prompt-lock.mjs",
+    "verify:all": "pnpm verify:contract && pnpm verify:web && pnpm --filter @deluluprompt/extension typecheck",
     "clean": "turbo run clean"
   },
   "devDependencies": {

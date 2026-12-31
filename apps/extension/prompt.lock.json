@@ -1,0 +1,8 @@
+{
+  "promptId": "extension-nudge-bubble",
+  "targetFile": "packages/core/src/sniffer.ts",
+  "lockedText": "这样问 AI 只会敷衍你，点我拉满 100 倍上限 ✨",
+  "sha256": "438ae997369f1b73269320bae712ca9c88b227411adeb592023dbf0f1238488d",
+  "lockedAt": "2026-12-29T13:48:45.680Z",
+  "note": "提示正文禁止修改；仅允许修改调用壳（变量绑定/注入时机/重试策略）"
+}
