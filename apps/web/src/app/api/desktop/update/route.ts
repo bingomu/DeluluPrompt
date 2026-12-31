@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 
-export const runtime = 'edge';
 
 const DEFAULT_VERSION = '2.3.0';
 const DEFAULT_REPO = 'bingomu/DeluluPrompt';

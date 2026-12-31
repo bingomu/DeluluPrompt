@@ -1,7 +1,6 @@
 import { routeIntent } from '@deluluprompt/core';
 import { NextResponse } from 'next/server';
 
-export const runtime = 'edge';
 
 interface BlindspotCard {
   id: string;

@@ -8,7 +8,6 @@ import {
 import { NextResponse } from 'next/server';
 import { getBillingEngine } from '@/lib/billingRuntime';
 
-export const runtime = 'edge';
 
 const MAX_SUPPORTED_SCHEMA_VERSION = 2;
 
