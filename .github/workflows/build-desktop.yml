@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build-macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -72,11 +72,16 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:core
-      - run: pnpm --filter @deluluprompt/extension zip
+      - name: Build and zip MV3 Extension
+        run: |
+          pnpm --filter @deluluprompt/extension build
+          VER=$(node -p "require('./apps/extension/package.json').version")
+          mkdir -p apps/extension/release-ext
+          (cd apps/extension/.output/chrome-mv3 && zip -r "../../release-ext/DeluluPrompt-Extension-v${VER}.zip" .)
       - uses: actions/upload-artifact@v4
         with:
           name: DeluluPrompt-Extension-MV3
-          path: apps/extension/.output/*.zip
+          path: apps/extension/release-ext/*.zip
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
