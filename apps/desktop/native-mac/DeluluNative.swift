@@ -9,7 +9,7 @@ import WebKit
 struct DesktopSettings: Codable {
   var schemaVersion: Int = 2
   var updatedBy: String = "desktop"
-  var clientVersion: String = "2.3.4"
+  var clientVersion: String = "2.3.5"
   var installId: String = UUID().uuidString
   var enabled: Bool = false
   var provider: String = "deepseek"
@@ -28,7 +28,7 @@ struct DesktopSettings: Codable {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     schemaVersion = (try? c.decode(Int.self, forKey: .schemaVersion)) ?? 1
     updatedBy = (try? c.decode(String.self, forKey: .updatedBy)) ?? "desktop"
-    clientVersion = (try? c.decode(String.self, forKey: .clientVersion)) ?? "2.3.4"
+    clientVersion = (try? c.decode(String.self, forKey: .clientVersion)) ?? "2.3.5"
     installId = (try? c.decode(String.self, forKey: .installId)) ?? UUID().uuidString
     enabled = (try? c.decode(Bool.self, forKey: .enabled)) ?? false
     provider = (try? c.decode(String.self, forKey: .provider)) ?? "deepseek"
@@ -140,7 +140,7 @@ private func carbonHotKeyHandler(
 
 // MARK: - Main Native App Delegate
 final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
-  private let appVersion = "2.3.4"
+  private let appVersion = "2.3.5"
   private let maxSupportedSchemaVersion = 2
   private let webOrigin = ProcessInfo.processInfo.environment["DELULU_WEB_ORIGIN"] ?? "https://delulu.kitseed.app"
   private let licenseSecret = ProcessInfo.processInfo.environment["DELULU_LICENSE_SECRET"] ?? "delulu-sandbox-license-secret-replace-in-prod"
@@ -727,13 +727,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }.resume()
   }
 
+  private static func compareSemver(_ a: String, _ b: String) -> Int {
+    let norm: (String) -> [Int] = { raw in
+      let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        .replacingOccurrences(of: "^v", with: "", options: .regularExpression)
+        .split(separator: "-").first.map(String.init) ?? "0.0.0"
+      return cleaned.split(separator: ".").map { Int($0) ?? 0 }
+    }
+    let pa = norm(a), pb = norm(b)
+    let count = max(pa.count, pb.count, 3)
+    for i in 0..<count {
+      let va = i < pa.count ? pa[i] : 0
+      let vb = i < pb.count ? pb[i] : 0
+      if va > vb { return 1 }
+      if va < vb { return -1 }
+    }
+    return 0
+  }
+
   private func handleCheckForUpdates(callId: Int) {
-    guard let url = URL(string: "\(webOrigin)/api/desktop/update?current=\(appVersion)") else {
+    guard let url = URL(string: "\(webOrigin)/api/desktop/update?current=\(appVersion)&platform=mac") else {
       resolveCall(id: callId, result: ["hasUpdate": false, "currentVersion": appVersion, "latestVersion": appVersion, "notes": "", "downloadUrl": ""])
       return
     }
     URLSession.shared.dataTask(with: url) { data, _, _ in
-      if let data = data, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+      if let data = data, var obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+        let latest = (obj["latestVersion"] as? String) ?? (obj["version"] as? String) ?? self.appVersion
+        let hasUpdate = (obj["hasUpdate"] as? Bool) ?? (Self.compareSemver(latest, self.appVersion) > 0)
+        obj["hasUpdate"] = hasUpdate
+        obj["currentVersion"] = self.appVersion
+        obj["latestVersion"] = latest
         self.resolveCall(id: callId, result: obj)
       } else {
         self.resolveCall(id: callId, result: ["hasUpdate": false, "currentVersion": self.appVersion, "latestVersion": self.appVersion, "notes": "", "downloadUrl": ""])

@@ -7,27 +7,17 @@ import {
 } from '@deluluprompt/core';
 import { NextResponse } from 'next/server';
 import { getBillingEngine } from '@/lib/billingRuntime';
-
+import { buildCorsHeaders, handleCorsPreflight } from '@/lib/cors';
+import { checkAndConsumeGlobalBudget } from '@/lib/rateLimit';
 
 const MAX_SUPPORTED_SCHEMA_VERSION = 2;
 
-// Daily global budget circuit-breaker to protect cloud API spend from abuse
-let budgetDay = '';
-let budgetCallsToday = 0;
-
-function checkAndConsumeGlobalBudget(): boolean {
-  const limit = Number(process.env.DELULU_DAILY_GLOBAL_BUDGET_CALLS || '500');
-  const today = new Date().toISOString().slice(0, 10);
-  if (budgetDay !== today) {
-    budgetDay = today;
-    budgetCallsToday = 0;
-  }
-  if (budgetCallsToday >= limit) return false;
-  budgetCallsToday += 1;
-  return true;
+export async function OPTIONS(request: Request) {
+  return handleCorsPreflight(request);
 }
 
 export async function POST(request: Request) {
+  const corsHeaders = buildCorsHeaders(request);
   const reqSchemaRaw = request.headers.get('x-delulu-schema-version');
   if (reqSchemaRaw && Number(reqSchemaRaw) > MAX_SUPPORTED_SCHEMA_VERSION) {
     return NextResponse.json(
@@ -37,7 +27,7 @@ export async function POST(request: Request) {
         degradeMode: 'readonly',
         message: '客户端契约版本高于服务端支持上限，请升级服务端或降级只读',
       },
-      { status: 426 }
+      { status: 426, headers: corsHeaders }
     );
   }
 
@@ -52,7 +42,10 @@ export async function POST(request: Request) {
   try {
     body = (await request.json()) as typeof body;
   } catch {
-    return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
+    return NextResponse.json(
+      { error: 'Invalid JSON payload' },
+      { status: 400, headers: corsHeaders }
+    );
   }
 
   const req: RewriteRequest = {
@@ -87,11 +80,12 @@ export async function POST(request: Request) {
   if (quota.reason === 'INVALID_LICENSE_KEY') {
     return NextResponse.json(
       { error: 'INVALID_LICENSE_KEY', message: 'License Key 无效或签名校验失败' },
-      { status: 403 }
+      { status: 403, headers: corsHeaders }
     );
   }
 
   const headers: Record<string, string> = {
+    ...corsHeaders,
     'X-Delulu-Schema-Version': String(MAX_SUPPORTED_SCHEMA_VERSION),
     'X-Delulu-Tier': quota.tier,
     'X-Delulu-Model-Tier': quota.modelTier,

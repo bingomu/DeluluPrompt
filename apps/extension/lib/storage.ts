@@ -62,7 +62,7 @@ function pruneSensedPages(pages: PageSenseSnapshot[]): PageSenseSnapshot[] {
 export const DEFAULT_SETTINGS: ExtensionSettings = {
   schemaVersion: 2,
   updatedBy: 'extension',
-  clientVersion: '1.1.0',
+  clientVersion: '1.1.1',
   installId: '',
   level: 'potato',
   sceneMode: 'auto',

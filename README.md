@@ -4,11 +4,11 @@
 
 **不换模型，把你随口一句大白话，一键编译成逼出 AI 100% 极致上限的顶级提示词。**
 
-[中文](README.md) · [English](README.en.md) · [在线官网 `delulu.kitseed.app`](https://delulu.kitseed.app) · [下载最新版 v2.3.4](https://github.com/bingomu/DeluluPrompt/releases/latest)
+[中文](README.md) · [English](README.en.md) · [在线官网 `delulu.kitseed.app`](https://delulu.kitseed.app) · [下载最新版 v2.3.5](https://github.com/bingomu/DeluluPrompt/releases/latest)
 
 [![macOS Native](https://img.shields.io/badge/macOS-783KB_Native_Swift-09090B?logo=apple&logoColor=white)](https://github.com/bingomu/DeluluPrompt/releases/latest)
 [![Windows Native](https://img.shields.io/badge/Windows-716KB_WebView2-09090B?logo=windows&logoColor=white)](https://github.com/bingomu/DeluluPrompt/releases/latest)
-[![Chrome & Edge](https://img.shields.io/badge/Extension-v1.1.0_MV3-fbbf24?logo=googlechrome&logoColor=black)](https://github.com/bingomu/DeluluPrompt/releases/latest)
+[![Chrome & Edge](https://img.shields.io/badge/Extension-v1.1.1_MV3-fbbf24?logo=googlechrome&logoColor=black)](https://github.com/bingomu/DeluluPrompt/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-34d399.svg)](LICENSE)
 
 </div>
@@ -32,9 +32,9 @@
 
 | 形态 | 版本与体积 | 核心体验与差异化能力 |
 |---|---|---|
-| **macOS 原生桌面端** | `v2.3.4` · **783 KB `.dmg`** | 纯 Swift + AppKit + WKWebView（从 108 MB Electron 减重 140×）；顶部悬浮刘海 + 全局 `⌥⇧Space` 呼出 + 一键自动写回任意软件输入框 |
-| **Windows 原生桌面端** | `v2.3.4` · **716 KB `.zip`** | 纯 .NET 8 + 系统 WebView2；全局 `Alt+Shift+Space` 呼出 + 自动切回原窗口 `Ctrl+V`（无需辅助功能弹窗） |
-| **浏览器插件（Chrome / Edge）** | `v1.1.0` · **MV3 扩展** | 支持 ChatGPT / DeepSeek / Claude / Gemini / Kimi / 豆包；**网页意图探测 + 语义骨架感知**（本地自动脱敏、跨标签页按需引用、实时敷衍风险条、抓到 AI 敷衍一键重写） |
+| **macOS 原生桌面端** | `v2.3.5` · **783 KB `.dmg`** | 纯 Swift + AppKit + WKWebView（从 108 MB Electron 减重 140×）；顶部悬浮刘海 + 全局 `⌥⇧Space` 呼出 + 一键自动写回任意软件输入框 |
+| **Windows 原生桌面端** | `v2.3.5` · **716 KB `.zip`** | 纯 .NET 8 + 系统 WebView2；全局 `Alt+Shift+Space` 呼出 + 自动切回原窗口 `Ctrl+V`（无需辅助功能弹窗） |
+| **浏览器插件（Chrome / Edge）** | `v1.1.1` · **MV3 扩展** | 支持 ChatGPT / DeepSeek / Claude / Gemini / Kimi / 豆包；**网页意图探测 + 语义骨架感知**（本地自动脱敏、跨标签页按需引用、实时敷衍风险条、抓到 AI 敷衍一键重写） |
 | **Web 许愿圣境与典籍库** | `v2.4.0` · Next.js 15 | 4 套视觉圣境皮肤（赛博 / 西方星象 / 东方灵境 / 祈福许愿树）+ 21 条开箱即用成品典籍库 + 私密文件袋暂存 |
 
 <p align="center">
@@ -50,8 +50,8 @@
 ### 方式一：直接下载桌面端（最快上手）
 
 1. 前往 [**Releases 最新版**](https://github.com/bingomu/DeluluPrompt/releases/latest) 下载对应安装包：
-   - **macOS (Apple Silicon)**：`DeluluPrompt-2.3.4-arm64-native.dmg`（拖进 `Applications` 打开；首次若提示无法验证开发者，在「系统设置 → 隐私与安全性」底部点一次「仍要打开」即可）
-   - **Windows 10 / 11 (x64)**：`DeluluPrompt-2.3.4-win-x64-portable.zip`（解压双击 `DeluluPrompt.exe`）
+   - **macOS (Apple Silicon)**：`DeluluPrompt-2.3.5-arm64-native.dmg`（拖进 `Applications` 打开；首次若提示无法验证开发者，在「系统设置 → 隐私与安全性」底部点一次「仍要打开」即可）
+   - **Windows 10 / 11 (x64)**：`DeluluPrompt-2.3.5-win-x64-portable.zip`（解压双击 `DeluluPrompt.exe`）
 2. 打开后按快捷键呼出：macOS `⌥⇧Space` / Windows `Alt+Shift+Space`。
 3. 点击右上角 **⚙️ 设置**：
    - 推荐接入 **DeepSeek API Key**（[前往充值 ¥10 够用大半年](https://platform.deepseek.com/top_up) · [创建 API Key](https://platform.deepseek.com/api_keys)），点「保存并测试连接」看到绿色成功提示即完成；
@@ -59,7 +59,7 @@
 
 ### 方式二：安装浏览器插件（Chrome / Edge）
 
-1. 在 Releases 下载 `DeluluPrompt-Extension-v1.1.0.zip` 并解压。
+1. 在 Releases 下载 `DeluluPrompt-Extension-v1.1.1.zip` 并解压。
 2. 打开 `chrome://extensions`（或 `edge://extensions`），开启右上角「开发者模式」。
 3. 点击「加载已解压的扩展程序」，选择解压后的文件夹；打开 DeepSeek / ChatGPT / Claude 等页面按 `⌘K`（或 `Ctrl+K`）即可唤出。
 

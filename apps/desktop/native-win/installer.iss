@@ -1,11 +1,11 @@
 [Setup]
 AppName=DeluluPrompt
-AppVersion=2.3.4
+AppVersion=2.3.5
 AppPublisher=Genzo
 DefaultDirName={autopf}\DeluluPrompt
 DefaultGroupName=DeluluPrompt
 OutputDir=..\release-win
-OutputBaseFilename=DeluluPrompt-2.3.4-win-x64-Setup
+OutputBaseFilename=DeluluPrompt-2.3.5-win-x64-Setup
 Compression=lzma2/max
 SolidCompression=yes
 PrivilegesRequired=lowest

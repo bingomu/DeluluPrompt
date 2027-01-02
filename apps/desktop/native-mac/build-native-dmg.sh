@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 NATIVE_DIR="$ROOT_DIR/native-mac"
 OUT_DIR="$ROOT_DIR/release-native"
 APP_DIR="$OUT_DIR/DeluluPrompt.app"
-VERSION="2.3.4"
+VERSION="2.3.5"
 DMG_PATH="$OUT_DIR/DeluluPrompt-${VERSION}-arm64-native.dmg"
 
 echo "1/5 Building React + Vite frontend (dist/)..."
@@ -60,7 +60,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
   <key>CFBundleShortVersionString</key>
   <string>${VERSION}</string>
   <key>CFBundleVersion</key>
-  <string>234</string>
+  <string>235</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>LSUIElement</key>

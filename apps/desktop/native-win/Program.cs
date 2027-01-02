@@ -17,7 +17,7 @@ internal sealed class DesktopSettings
 {
     public int schemaVersion { get; set; } = 2;
     public string updatedBy { get; set; } = "desktop-win";
-    public string clientVersion { get; set; } = "2.3.4";
+    public string clientVersion { get; set; } = "2.3.5";
     public string installId { get; set; } = Guid.NewGuid().ToString();
     public bool enabled { get; set; } = false;
     public string provider { get; set; } = "deepseek";
@@ -33,7 +33,7 @@ internal sealed class DesktopSettings
 
 internal sealed class DeluluForm : Form
 {
-    private const string AppVersion = "2.3.4";
+    private const string AppVersion = "2.3.5";
     private const int MaxSupportedSchemaVersion = 2;
     private const int WmHotkey = 0x0312;
     private const int HotkeyId = 0x444C;
@@ -521,13 +521,44 @@ internal sealed class DeluluForm : Form
         return req;
     }
 
+    private static int CompareSemver(string aRaw, string bRaw)
+    {
+        static int[] Parse(string raw)
+        {
+            var clean = raw.Trim().TrimStart('v', 'V').Split('-')[0];
+            return clean.Split('.').Select(s => int.TryParse(s, out var n) ? n : 0).ToArray();
+        }
+        var a = Parse(aRaw);
+        var b = Parse(bRaw);
+        var len = Math.Max(Math.Max(a.Length, b.Length), 3);
+        for (var i = 0; i < len; i++)
+        {
+            var av = i < a.Length ? a[i] : 0;
+            var bv = i < b.Length ? b[i] : 0;
+            if (av > bv) return 1;
+            if (av < bv) return -1;
+        }
+        return 0;
+    }
+
     private async Task<object> CheckUpdatesAsync()
     {
         try
         {
-            var raw = await Http.GetStringAsync($"{_webOrigin}/api/desktop/update?current={AppVersion}");
-            var parsed = JsonNode.Parse(raw);
-            return parsed != null ? parsed : new { hasUpdate = false, currentVersion = AppVersion, latestVersion = AppVersion };
+            var raw = await Http.GetStringAsync($"{_webOrigin}/api/desktop/update?current={AppVersion}&platform=win");
+            if (JsonNode.Parse(raw) is JsonObject parsed)
+            {
+                var latest = parsed["latestVersion"]?.GetValue<string>()
+                    ?? parsed["version"]?.GetValue<string>()
+                    ?? AppVersion;
+                var hasUpdate = parsed["hasUpdate"]?.GetValue<bool>()
+                    ?? (CompareSemver(latest, AppVersion) > 0);
+                parsed["hasUpdate"] = hasUpdate;
+                parsed["currentVersion"] = AppVersion;
+                parsed["latestVersion"] = latest;
+                return parsed;
+            }
+            return new { hasUpdate = false, currentVersion = AppVersion, latestVersion = AppVersion, notes = "", downloadUrl = "" };
         }
         catch
         {
@@ -574,20 +605,47 @@ internal sealed class DeluluForm : Form
     private async Task<object> DiscoverBlindspotsAsync(JsonObject p)
     {
         var input = p["input"]?.GetValue<string>() ?? "";
+        var batchIndex = p["batchIndex"]?.GetValue<int>() ?? 0;
+        var excludeTitles = p["excludeTitles"] is JsonArray exArr
+            ? exArr.Select(x => x?.GetValue<string>() ?? "").Where(s => !string.IsNullOrWhiteSpace(s)).TakeLast(12).ToList()
+            : new List<string>();
+
         if (_settings.enabled && !string.IsNullOrWhiteSpace(_settings.apiKey) && !string.IsNullOrWhiteSpace(input))
         {
             try
             {
+                var lensSets = new[]
+                {
+                    new[] { "掀桌子方向", "核心能力上限", "体验/交互暗角", "防翻车与验收" },
+                    new[] { "效率数量级跃升", "二次复用自由度", "传播与惊艳钩子", "新手零摩擦上手" },
+                    new[] { "差异化护城河", "极端场景边界", "长期演进结构", "成本与收益杠杆" },
+                };
+                var lenses = lensSets[Math.Abs(batchIndex) % lensSets.Length];
+                var sysLines = new List<string>
+                {
+                    "你是 DeluluPrompt「精准意图理解 + 认知破壁雷达」。",
+                    "先精准识别否定词（不是A而是B），绝不跑偏到被排除的内容；严格贴合用户自身领域。",
+                };
+                if (!string.IsNullOrWhiteSpace(_settings.userProfile))
+                {
+                    sysLines.Add($"用户背景：{_settings.userProfile.Trim()}");
+                }
+                if (excludeTitles.Count > 0)
+                {
+                    sysLines.Add($"禁止重复：{string.Join("；", excludeTitles)}");
+                }
+                sysLines.Add($"按 4 个透镜生成 4 张盲区卡片：1) {lenses[0]} 2) {lenses[1]} 3) {lenses[2]} 4) {lenses[3]}。");
+                sysLines.Add("严格只返回 JSON：{\"scopeSummary\":\"聚焦：... ｜ 排除：...\",\"cards\":[{\"id\":\"1\",\"tag\":\"...\",\"title\":\"<=18字\",\"why\":\"<=32字\"}]}");
+
                 var baseUrl = _settings.baseUrl.TrimEnd('/');
                 using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/chat/completions");
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _settings.apiKey.Trim());
-                var sys = "你是 DeluluPrompt 认知破壁雷达。严格只返回 JSON：{\"scopeSummary\":\"聚焦：... ｜ 排除：...\",\"cards\":[{\"id\":\"1\",\"tag\":\"...\",\"title\":\"<=18字\",\"why\":\"<=32字\"}]}";
                 req.Content = new StringContent(JsonSerializer.Serialize(new
                 {
                     model = string.IsNullOrWhiteSpace(_settings.model) ? "deepseek-chat" : _settings.model,
                     temperature = 0.85,
                     max_tokens = 800,
-                    messages = new[] { new { role = "system", content = sys }, new { role = "user", content = input } }
+                    messages = new[] { new { role = "system", content = string.Join("\n", sysLines) }, new { role = "user", content = input } }
                 }), Encoding.UTF8, "application/json");
                 using var res = await Http.SendAsync(req);
                 if (res.IsSuccessStatusCode)
@@ -633,16 +691,56 @@ internal sealed class DeluluForm : Form
         var input = p["input"]?.GetValue<string>() ?? "";
         var testOnly = p["testOnly"]?.GetValue<bool>() ?? false;
         var level = p["level"]?.GetValue<string>() ?? "potato";
+        var scopeSummary = p["scopeSummary"]?.GetValue<string>() ?? "";
+        var boostLevel = p["boostLevel"]?.GetValue<int>() ?? 0;
 
         if (_settings.enabled && !string.IsNullOrWhiteSpace(_settings.apiKey))
         {
             try
             {
+                var levelRule = level switch
+                {
+                    "mild" => "【档位：克制清晰版】语气克制专业、结构紧凑直接，保留用户原意并补齐 1–2 个关键边界与验收标准，不夸张不堆砌。",
+                    "xqc" => "【档位：铁血狂暴监工版】语气高压犀利、零容忍任何敷衍套话！强制要求先质疑前提、给出 3 条真正冲突路线、自残式证伪 2 个极端反例，并用冷酷的量化验收红线封死所有偷懒退路。",
+                    _ => "【档位：100× 顶级专家版】超越人类常规认知上限，强制先质疑局限前提、给出 3 条冲突路线（稳妥/10×激进/反常识破局）、补齐核心盲区、自残式证伪并交付可直接落地的完整成品。",
+                };
+                var boostRule = boostLevel > 0
+                    ? $"【额外加压 ×{boostLevel}】比常规版本更尖锐、更苛刻，严禁常规平庸解与任何占位符。"
+                    : "";
+
+                var userSections = new List<string>();
+                if (!string.IsNullOrWhiteSpace(_settings.userProfile))
+                {
+                    userSections.Add($"用户身份与品味底色（静默贴合，勿机械复读）：{_settings.userProfile.Trim()}");
+                }
+                if (!string.IsNullOrWhiteSpace(scopeSummary))
+                {
+                    userSections.Add($"聚焦边界：{scopeSummary}");
+                }
+                if (p["selectedBlindspots"] is JsonArray blindspots && blindspots.Count > 0)
+                {
+                    var lines = blindspots
+                        .OfType<JsonObject>()
+                        .Select(b =>
+                        {
+                            var t = b["title"]?.GetValue<string>() ?? "";
+                            var w = b["why"]?.GetValue<string>() ?? "";
+                            return string.IsNullOrWhiteSpace(t) ? null : $"- {t}：{w}";
+                        })
+                        .Where(line => line != null)
+                        .ToList();
+                    if (lines.Count > 0)
+                    {
+                        userSections.Add("必须深度揉进指令的盲区维度：\n" + string.Join("\n", lines));
+                    }
+                }
+                userSections.Add($"用户原始需求：\n{input}");
+
                 var baseUrl = _settings.baseUrl.TrimEnd('/');
                 using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/chat/completions");
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _settings.apiKey.Trim());
-                var sys = $"你是 DeluluPrompt 终极许愿式提示词编译器（强度：{level}）。输出结构清晰的 Markdown 完整提示词，禁止留任何占位符。";
-                var userMsg = testOnly ? "Reply OK" : (string.IsNullOrWhiteSpace(_settings.userProfile) ? input : $"身份底色：{_settings.userProfile}\n\n原始需求：{input}");
+                var sys = $"你是 DeluluPrompt 终极许愿式提示词编译器。{levelRule}{boostRule} 输出结构清晰的 Markdown 终稿（含分段与编号），把用户真实需求直接融进指令，严禁留任何二次填空占位符。";
+                var userMsg = testOnly ? "Reply OK" : string.Join("\n\n", userSections);
                 req.Content = new StringContent(JsonSerializer.Serialize(new
                 {
                     model = string.IsNullOrWhiteSpace(_settings.model) ? "deepseek-chat" : _settings.model,

@@ -34,6 +34,78 @@ export interface GenerateWishResult {
   engine: 'personal' | 'cloud' | 'local';
 }
 
+interface RelayFetchResult {
+  ok: boolean;
+  status: number;
+  text: string;
+  error?: string;
+}
+
+async function relayFetch(
+  url: string,
+  options: {
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+    timeoutMs?: number;
+  }
+): Promise<RelayFetchResult> {
+  const timeoutMs = options.timeoutMs ?? 60000;
+
+  if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+    try {
+      const relayed = await new Promise<RelayFetchResult | undefined>(
+        (resolve) => {
+          chrome.runtime.sendMessage(
+            {
+              type: 'DELULU_FETCH',
+              url,
+              method: options.method || 'POST',
+              headers: options.headers,
+              body: options.body,
+              timeoutMs,
+            },
+            (response: RelayFetchResult | undefined) => {
+              if (chrome.runtime.lastError) {
+                resolve(undefined);
+                return;
+              }
+              resolve(response);
+            }
+          );
+        }
+      );
+      if (relayed && typeof relayed.status === 'number') {
+        return relayed;
+      }
+    } catch {
+      // Fall through to direct fetch when background worker is unavailable
+    }
+  }
+
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: options.method || 'POST',
+      signal: controller.signal,
+      headers: options.headers,
+      body: options.body,
+    });
+    const text = await res.text().catch(() => '');
+    return { ok: res.ok, status: res.status, text };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      text: '',
+      error: err instanceof Error ? err.message : 'Network error',
+    };
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
 function buildUniversalCompilerSystemPrompt(params: {
   level: DeluluLevel;
   userProfile?: string;
@@ -179,37 +251,31 @@ export async function generateWishPromptForExtension(params: {
         pageContext,
       });
 
-      const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 90000);
-      try {
-        const res = await fetch(`${baseUrl}/chat/completions`, {
-          method: 'POST',
-          signal: controller.signal,
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${params.settings.byok.apiKey.trim()}`,
-          },
-          body: JSON.stringify({
-            model: params.settings.byok.model || 'gpt-4o-mini',
-            temperature: params.level === 'xqc' ? 0.85 : 0.65,
-            max_tokens: 6144,
-            messages: [
-              { role: 'system', content: systemPrompt },
-              { role: 'user', content: cleanInput },
-            ],
-          }),
-        });
-        if (res.ok) {
-          const json = (await res.json()) as {
-            choices?: Array<{ message?: { content?: string } }>;
-          };
-          const content = json.choices?.[0]?.message?.content?.trim();
-          if (content && content.length >= 20) {
-            return { text: content, engine: 'personal' };
-          }
+      const res = await relayFetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        timeoutMs: 90000,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${params.settings.byok.apiKey.trim()}`,
+        },
+        body: JSON.stringify({
+          model: params.settings.byok.model || 'gpt-4o-mini',
+          temperature: params.level === 'xqc' ? 0.85 : 0.65,
+          max_tokens: 6144,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: cleanInput },
+          ],
+        }),
+      });
+      if (res.ok && res.text) {
+        const json = JSON.parse(res.text) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        const content = json.choices?.[0]?.message?.content?.trim();
+        if (content && content.length >= 20) {
+          return { text: content, engine: 'personal' };
         }
-      } finally {
-        window.clearTimeout(timeout);
       }
     } catch {
       // Fall through cleanly
@@ -221,48 +287,42 @@ export async function generateWishPromptForExtension(params: {
     const endpoint =
       params.settings.edgeEndpoint.trim() || `${WEB_ORIGIN}/api/delulu`;
     try {
-      const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 45000);
-      try {
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-          'X-Delulu-Client': 'extension',
-          'X-Delulu-Client-Version': '1.1.0',
-          'X-Delulu-Schema-Version': '2',
-          'X-Delulu-Install-Id': params.settings.installId || 'anon',
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Delulu-Client': 'extension',
+        'X-Delulu-Client-Version': '1.1.1',
+        'X-Delulu-Schema-Version': '2',
+        'X-Delulu-Install-Id': params.settings.installId || 'anon',
+      };
+      if (params.settings.license.key) {
+        headers['X-Delulu-License-Key'] = params.settings.license.key;
+      }
+      const res = await relayFetch(endpoint, {
+        method: 'POST',
+        timeoutMs: 45000,
+        headers,
+        body: JSON.stringify({
+          input: pageContext ? `${cleanInput}\n\n${pageContext}` : cleanInput,
+          level: params.level,
+          userProfile: profile,
+          scopeSummary: params.scopeSummary || '',
+          selectedBlindspots: (params.selectedBlindspots || []).map((c) => ({
+            tag: c.tag,
+            title: c.title,
+            why: c.why,
+          })),
+          boostLevel: params.boostLevel || 0,
+        }),
+      });
+      if (res.ok && res.text) {
+        const data = JSON.parse(res.text) as {
+          prompt?: string;
+          rewritten?: string;
         };
-        if (params.settings.license.key) {
-          headers['X-Delulu-License-Key'] = params.settings.license.key;
+        const content = (data.prompt || data.rewritten || '').trim();
+        if (content && content.length >= 20) {
+          return { text: content, engine: 'cloud' };
         }
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          signal: controller.signal,
-          headers,
-          body: JSON.stringify({
-            input: pageContext ? `${cleanInput}\n\n${pageContext}` : cleanInput,
-            level: params.level,
-            userProfile: profile,
-            scopeSummary: params.scopeSummary || '',
-            selectedBlindspots: (params.selectedBlindspots || []).map((c) => ({
-              tag: c.tag,
-              title: c.title,
-              why: c.why,
-            })),
-            boostLevel: params.boostLevel || 0,
-          }),
-        });
-        if (res.ok) {
-          const data = (await res.json()) as {
-            prompt?: string;
-            rewritten?: string;
-          };
-          const content = (data.prompt || data.rewritten || '').trim();
-          if (content && content.length >= 20) {
-            return { text: content, engine: 'cloud' };
-          }
-        }
-      } finally {
-        window.clearTimeout(timeout);
       }
     } catch {
       // Fall through cleanly to instant local engine
@@ -302,8 +362,9 @@ export async function executeRewriteWithMeta(
   if (settings.byok.enabled && settings.byok.apiKey.trim()) {
     try {
       const baseUrl = settings.byok.baseUrl.replace(/\/+$/, '');
-      const res = await fetch(`${baseUrl}/chat/completions`, {
+      const res = await relayFetch(`${baseUrl}/chat/completions`, {
         method: 'POST',
+        timeoutMs: 90000,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${settings.byok.apiKey.trim()}`,
@@ -318,8 +379,8 @@ export async function executeRewriteWithMeta(
           ],
         }),
       });
-      if (res.ok) {
-        const json = (await res.json()) as {
+      if (res.ok && res.text) {
+        const json = JSON.parse(res.text) as {
           choices?: Array<{ message?: { content?: string } }>;
         };
         const content = json.choices?.[0]?.message?.content;
@@ -380,8 +441,9 @@ export async function discoverBlindspotsForExtension(params: {
       .join('\n');
 
     try {
-      const res = await fetch(`${baseUrl}/chat/completions`, {
+      const res = await relayFetch(`${baseUrl}/chat/completions`, {
         method: 'POST',
+        timeoutMs: 45000,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${params.settings.byok.apiKey.trim()}`,
@@ -401,8 +463,8 @@ export async function discoverBlindspotsForExtension(params: {
           ],
         }),
       });
-      if (res.ok) {
-        const json = (await res.json()) as {
+      if (res.ok && res.text) {
+        const json = JSON.parse(res.text) as {
           choices?: Array<{ message?: { content?: string } }>;
         };
         const raw = json.choices?.[0]?.message?.content || '';
@@ -434,12 +496,13 @@ export async function discoverBlindspotsForExtension(params: {
   // 2. Cloud /api/blindspots fallback for Free/Pro users
   if (params.settings.license.tier !== 'geek') {
     try {
-      const res = await fetch(`${WEB_ORIGIN}/api/blindspots`, {
+      const res = await relayFetch(`${WEB_ORIGIN}/api/blindspots`, {
         method: 'POST',
+        timeoutMs: 30000,
         headers: {
           'Content-Type': 'application/json',
           'X-Delulu-Client': 'extension',
-          'X-Delulu-Client-Version': '1.1.0',
+          'X-Delulu-Client-Version': '1.1.1',
           'X-Delulu-Schema-Version': '2',
           'X-Delulu-Install-Id': params.settings.installId || 'anon',
         },
@@ -452,8 +515,8 @@ export async function discoverBlindspotsForExtension(params: {
           batchIndex: batchIdx,
         }),
       });
-      if (res.ok) {
-        const parsed = (await res.json()) as {
+      if (res.ok && res.text) {
+        const parsed = JSON.parse(res.text) as {
           scopeSummary?: string;
           cards?: ExtensionBlindspotCard[];
         };

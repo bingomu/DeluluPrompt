@@ -1,4 +1,4 @@
-name: Build Desktop (macOS DMG + Windows EXE)
+name: Build & Release (macOS DMG + Windows + Extension)
 
 on:
   workflow_dispatch:
@@ -6,14 +6,15 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: write
+
 jobs:
   build-macos:
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -32,8 +33,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -47,11 +46,12 @@ jobs:
       - name: Publish Native WebView2 Windows App
         shell: pwsh
         run: |
+          $ver = (Get-Content apps/desktop/package.json | ConvertFrom-Json).version
           dotnet publish apps/desktop/native-win/DeluluPrompt.csproj -c Release -r win-x64 --self-contained false -o apps/desktop/native-win/publish
           Copy-Item -Recurse -Force apps/desktop/dist apps/desktop/native-win/publish/web
           Copy-Item -Force "apps/desktop/assets/3分钟上手指南（点我打开）.html" apps/desktop/native-win/publish/
           New-Item -ItemType Directory -Force -Path apps/desktop/release-win | Out-Null
-          Compress-Archive -Force -Path apps/desktop/native-win/publish/* -DestinationPath apps/desktop/release-win/DeluluPrompt-2.3.4-win-x64-portable.zip
+          Compress-Archive -Force -Path apps/desktop/native-win/publish/* -DestinationPath "apps/desktop/release-win/DeluluPrompt-$ver-win-x64-portable.zip"
       - name: Build Windows Setup.exe via Inno Setup
         shell: pwsh
         run: |
@@ -60,3 +60,35 @@ jobs:
         with:
           name: DeluluPrompt-Windows-x64
           path: apps/desktop/release-win/*
+
+  build-extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:core
+      - run: pnpm --filter @deluluprompt/extension zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeluluPrompt-Extension-MV3
+          path: apps/extension/.output/*.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-macos, build-windows, build-extension]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-artifacts/*

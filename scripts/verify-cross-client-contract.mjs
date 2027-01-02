@@ -12,10 +12,12 @@ const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 
 const contract = JSON.parse(read('contract/schema.json'));
 const swift = read('apps/desktop/native-mac/DeluluNative.swift');
+const winCs = read('apps/desktop/native-win/Program.cs');
 const extStorage = read('apps/extension/lib/storage.ts');
 const extRewriter = read('apps/extension/lib/rewriter.ts');
 const apiDelulu = read('apps/web/src/app/api/delulu/route.ts');
 const apiBlindspots = read('apps/web/src/app/api/blindspots/route.ts');
+const apiUpdate = read('apps/web/src/app/api/desktop/update/route.ts');
 
 const failures = [];
 const check = (name, ok, detail) => {
@@ -88,6 +90,34 @@ check(
   'Desktop sleep/wake + screen change recovery',
   swift.includes('didWakeNotification') && swift.includes('didChangeScreenParametersNotification'),
   'Desktop must re-anchor island on macOS sleep/wake and display changes'
+);
+
+// 5. Windows native shell parity (prevent silent drift vs macOS)
+check(
+  'Windows Desktop schemaVersion & Route C readonly degrade',
+  winCs.includes(`public int schemaVersion { get; set; } = ${contract.schemaVersion};`) &&
+    winCs.includes('_readOnlyDegraded') &&
+    winCs.includes('MaxSupportedSchemaVersion'),
+  'Program.cs must match contract schemaVersion and degrade read-only on future schema'
+);
+for (const hdr of contract.headers.requiredOnCloudCalls) {
+  check(
+    `Windows Desktop header ${hdr}`,
+    winCs.includes(hdr),
+    `Program.cs must send ${hdr} on cloud requests`
+  );
+}
+for (const field of ['scopeSummary', 'selectedBlindspots', 'boostLevel', 'excludeTitles', 'batchIndex']) {
+  check(
+    `Windows Desktop BYOK parity (${field})`,
+    winCs.includes(field),
+    `Program.cs must honor ${field} to stay aligned with macOS & Extension`
+  );
+}
+check(
+  'Web /api/desktop/update returns hasUpdate & latestVersion',
+  apiUpdate.includes('hasUpdate') && apiUpdate.includes('latestVersion') && apiUpdate.includes('platform'),
+  '/api/desktop/update must return hasUpdate, latestVersion, and platform-specific downloadUrl'
 );
 
 if (failures.length > 0) {

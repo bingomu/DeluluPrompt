@@ -287,9 +287,11 @@ export const SITE_ADAPTERS: SiteAdapter[] = [
       'div[contenteditable="true"]',
     ],
     sendSelectors: [
-      'div[role="button"][aria-disabled="false"]',
+      'button[data-testid="send-button"]',
       'button[aria-label*="Send"]',
       'button[aria-label*="发送"]',
+      'div[role="button"][aria-label*="Send"][aria-disabled="false"]',
+      'div[role="button"][aria-label*="发送"][aria-disabled="false"]',
     ],
     assistantSelectors: [
       '.ds-markdown',
@@ -299,7 +301,7 @@ export const SITE_ADAPTERS: SiteAdapter[] = [
   createAdapter({
     id: 'kimi',
     name: 'Kimi',
-    hosts: ['kimi.moonshot.cn'],
+    hosts: ['kimi.moonshot.cn', 'kimi.com'],
     inputSelectors: [
       'div[contenteditable="true"][data-lexical-editor="true"]',
       'div[role="textbox"][contenteditable="true"]',

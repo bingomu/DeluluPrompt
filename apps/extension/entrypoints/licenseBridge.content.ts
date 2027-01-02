@@ -11,6 +11,7 @@ import type { PlanTier } from '@deluluprompt/core';
 export default defineContentScript({
   matches: [
     'http://localhost:4817/checkout/success*',
+    'https://delulu.kitseed.app/checkout/success*',
     'https://deluluprompt.com/checkout/success*',
     'https://*.deluluprompt.com/checkout/success*',
   ],

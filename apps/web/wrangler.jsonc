@@ -13,8 +13,7 @@
       "pattern": "delulu.kitseed.app",
       "custom_domain": true
     }
-  ],
-  "vars": {
-    "DELULU_LICENSE_SECRET": "delulu-sandbox-license-secret-replace-in-prod"
-  }
+  ]
+  // Secrets (DELULU_LICENSE_SECRET, DELULU_LLM_API_KEY, CREEM_WEBHOOK_SECRET, etc.)
+  // MUST be configured via `wrangler secret put <NAME>` and NEVER committed here.
 }

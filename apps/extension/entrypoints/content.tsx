@@ -11,6 +11,8 @@ export default defineContentScript({
     'https://gemini.google.com/*',
     'https://chat.deepseek.com/*',
     'https://kimi.moonshot.cn/*',
+    'https://kimi.com/*',
+    'https://www.kimi.com/*',
     'https://www.doubao.com/*',
     'https://doubao.com/*',
   ],

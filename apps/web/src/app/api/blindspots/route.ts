@@ -1,5 +1,14 @@
 import { routeIntent } from '@deluluprompt/core';
 import { NextResponse } from 'next/server';
+import { buildCorsHeaders, handleCorsPreflight } from '@/lib/cors';
+import {
+  checkAndConsumeGlobalBudget,
+  checkSlidingWindowRateLimit,
+} from '@/lib/rateLimit';
+
+export async function OPTIONS(request: Request) {
+  return handleCorsPreflight(request);
+}
 
 
 interface BlindspotCard {
@@ -75,6 +84,7 @@ function buildLocalBlindspots(input: string, batchIdx: number): BlindspotCard[] 
 }
 
 export async function POST(request: Request) {
+  const corsHeaders = buildCorsHeaders(request);
   let body: {
     input?: string;
     userProfile?: string;
@@ -84,17 +94,29 @@ export async function POST(request: Request) {
   try {
     body = (await request.json()) as typeof body;
   } catch {
-    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+    return NextResponse.json(
+      { error: 'Invalid JSON' },
+      { status: 400, headers: corsHeaders }
+    );
   }
 
   const input = (body.input ?? '').trim();
   if (!input) {
-    return NextResponse.json({ error: 'Missing input' }, { status: 400 });
+    return NextResponse.json(
+      { error: 'Missing input' },
+      { status: 400, headers: corsHeaders }
+    );
   }
 
   const batchIdx = body.batchIndex ?? 0;
   const lenses = BATCH_LENSES[batchIdx % BATCH_LENSES.length];
   const excluded = (body.excludeTitles ?? []).slice(-16);
+
+  const ip =
+    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'anon';
+  const installId =
+    request.headers.get('x-delulu-install-id')?.trim() || `ip:${ip}`;
+  const rate = checkSlidingWindowRateLimit(`blindspots:${installId}`, 12, 60_000);
 
   const apiKey = process.env.DELULU_LLM_API_KEY;
   const baseUrl = (
@@ -102,7 +124,7 @@ export async function POST(request: Request) {
   ).replace(/\/+$/, '');
   const model = process.env.DELULU_LLM_MODEL || 'gpt-4o-mini';
 
-  if (apiKey) {
+  if (apiKey && rate.allowed && checkAndConsumeGlobalBudget()) {
     const excludeBlock =
       excluded.length > 0
         ? [
@@ -166,12 +188,15 @@ export async function POST(request: Request) {
               why: c.why.trim(),
             }));
           if (valid.length >= 2) {
-            return NextResponse.json({
-              ok: true,
-              source: 'ai',
-              scopeSummary: (parsed.scopeSummary || '').trim(),
-              cards: valid,
-            });
+            return NextResponse.json(
+              {
+                ok: true,
+                source: 'ai',
+                scopeSummary: (parsed.scopeSummary || '').trim(),
+                cards: valid,
+              },
+              { headers: corsHeaders }
+            );
           }
         }
       }
@@ -180,10 +205,18 @@ export async function POST(request: Request) {
     }
   }
 
-  return NextResponse.json({
-    ok: true,
-    source: 'local',
-    scopeSummary: extractScopeFallback(input),
-    cards: buildLocalBlindspots(input, batchIdx),
-  });
+  return NextResponse.json(
+    {
+      ok: true,
+      source: 'local',
+      scopeSummary: extractScopeFallback(input),
+      cards: buildLocalBlindspots(input, batchIdx),
+    },
+    {
+      headers: {
+        ...corsHeaders,
+        ...(rate.allowed ? {} : { 'X-Delulu-Rate-Limited': '1' }),
+      },
+    }
+  );
 }

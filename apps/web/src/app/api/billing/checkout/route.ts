@@ -84,6 +84,21 @@ export async function POST(request: Request) {
     }
   }
 
+  // Block unauthenticated sandbox auto-issuance in production unless explicitly enabled
+  const allowSandbox =
+    process.env.NODE_ENV !== 'production' ||
+    process.env.DELULU_ALLOW_SANDBOX_BILLING === '1';
+
+  if (!allowSandbox) {
+    return NextResponse.json(
+      {
+        error: 'CHECKOUT_NOT_CONFIGURED',
+        message: '当前处于内测 1v1 发码阶段，暂未开放自动扣费，请通过 GitHub Issues 或联系作者获取激活码。',
+      },
+      { status: 503 }
+    );
+  }
+
   // Local Sandbox / Mock E2E flow: issues a real signed License Key immediately
   const orderId = `ord_sbx_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const issued = await engine.handlePaymentWebhook({
